@@ -58,13 +58,13 @@ uvx copier update -a .copier-answers.python-service.yaml
 
 With Renovate, each release comes as an update PR.
 
-The template writes five files once and never updates them, so they are the project's: `Makefile`,
-`pyproject.toml`, `.gitignore`, `renovate.json` and `.claude/memory/MEMORY.md`. A first copy keeps
-the ones the repository already has. Merge the template's copy into each, from `template/` at the
-release's tag. Then delete each target and setting that the template already defines. Do the same
-when an update brings a target the `Makefile` already has. A first copy writes the template's
-`.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave
-out those it already runs.
+The template writes these files once and never updates them, so they are the project's: `Makefile`,
+`pyproject.toml`, `.gitignore`, `renovate.json`, `.claude/memory/MEMORY.md` and
+`.claude/settings.project.json`. A first copy keeps the ones the repository already has. Merge the
+template's copy into each, from `template/` at the release's tag. Then delete each target and
+setting that the template already defines. Do the same when an update brings a target the `Makefile`
+already has. A first copy writes the template's `.pre-commit-config.yaml`: put the repository's own
+hooks back after `template-hooks`, and leave out those it already runs.
 
 Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
 default branch:
@@ -109,8 +109,9 @@ run `make claude` in the repository.
 
 ## Extend
 
-Apart from the project's five files and its own hooks in `.pre-commit-config.yaml`, every file the
-template writes is the template's: change it there, not in the project.
+Apart from the files it writes once and the project's hooks in `.pre-commit-config.yaml`, every file
+the template writes is the template's: change it there, not in the project. A file the project adds
+under a name the template doesn't use is the project's, and an update keeps it.
 
 - **ruff** and **basedpyright**: their settings go in `pyproject.toml`.
 - **jscpd**: a copy that must stay goes between `# jscpd:ignore-start` and `# jscpd:ignore-end`,
@@ -121,3 +122,10 @@ template writes is the template's: change it there, not in the project.
   redefining `gate`. When the check reads a file that a pattern of the `gate_paths_ignore` answer
   matches, take that pattern off: answer the question again on `uvx copier update`.
 - **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
+- **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
+  `.claude/rules/`. The main session and each task session load them.
+- **`CLAUDE.md`**: the project's. The template writes none.
+- **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks
+  add to the template's. `make claude` and the task sessions load it. A session started with plain
+  `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values.
+- **Practice checks**: a project can't add its own yet. Ask for it in the template.
