@@ -17,13 +17,13 @@ HISTORY = re.compile(
 
 def in_python(edit: Edit, new: PythonFile, old: PythonFile | None) -> Iterator[Finding]:
     before: set[str] = set(old.comments.values()) if old else set()
-    added = [new.comments[at] for at in sorted(edit.added & new.comments.keys())]
+    added = [new.comments[at] for at in sorted(edit.added_at & new.comments.keys())]
     yield from remind([comment for comment in added if comment not in before])
 
 
 def in_text(edit: Edit) -> Iterator[Finding]:
     before = {line_comment(line) for line in edit.old}
-    added = [line_comment(edit.new[at]) for at in sorted(edit.added)]
+    added = [line_comment(edit.new[at]) for at in sorted(edit.added_at)]
     yield from remind([comment for comment in added if comment and comment not in before])
 
 

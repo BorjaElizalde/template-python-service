@@ -10,7 +10,7 @@ class Edit:
     old: list[str]
     new: list[str]
     # A set difference on trimmed lines, so a line that only moves or changes indent is not added.
-    added: frozenset[int]
+    added_at: frozenset[int]
     removed: list[str]
 
 
@@ -26,11 +26,16 @@ class Finding:
     text: str
 
 
+# A config entry that may switch a check off, which needs a reason.
 @dataclass(frozen=True)
-class Change:
+class Loosening:
     text: str
-    # The added lines its reason may sit on or above; none for a removed entry, reasoned anywhere.
-    lines: tuple[int, ...]
+    # The lines the edit adds to the entry, on or above one of which its reason goes.
+    added_lines: tuple[int, ...]
+
+    @property
+    def removed(self) -> bool:
+        return not self.added_lines
 
 
 def short(line: str) -> str:

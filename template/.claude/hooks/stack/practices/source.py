@@ -78,7 +78,7 @@ def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> lis
     lines = [
         edit.new[node.lineno - 1]
         for node in sorted(nodes, key=lambda node: node.lineno)
-        if node.lineno - 1 in edit.added
+        if node.lineno - 1 in edit.added_at
     ]
     return [line for line in lines if without_comment(line) not in before]
 

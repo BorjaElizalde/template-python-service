@@ -5,7 +5,7 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from practice import Change, Edit, short
+from practice import Edit, Loosening, short
 
 CHECKED_TOOLS = ("ruff", "basedpyright", "pyright", "coverage", "pytest", "bandit", "mypy")
 # Lists that skip what they name: each item they gain switches a check off for it.
@@ -14,8 +14,16 @@ SKIP_LISTS = re.compile(
 )
 LOOSE_REPORT_LEVELS = ("none", "warning", "information", "hint")
 LOWER_TYPE_CHECKING_MODES = ("off", "basic", "standard", "strict")
-# The lists an item stays in when the edit moves it from one to the other.
-KEPT_IN = (("select", "extend-select"), ("include", "testpaths"), ("extend", "extends"))
+# Each setting whose items keep a check on, with the settings an item can move to and stay kept.
+SELECTS = ("select", "extend-select")
+KEEPS_A_CHECK = {
+    "select": SELECTS,
+    "extend-select": SELECTS,
+    "include": ("include",),
+    "testpaths": ("testpaths",),
+    "extend": ("extend",),
+    "extends": ("extends",),
+}
 # pytest's options that take a value, which comes glued to them (-mslow, --deselect=x) or next.
 PYTEST_VALUE_OPTIONS = (
     "-p",
@@ -38,25 +46,25 @@ class Setting:
     lines: range
 
 
-def changes(edit: Edit) -> Iterator[Change]:
+def loosenings(edit: Edit) -> Iterator[Loosening]:
     new = settings(edit.new)
     if new is None:
         return
     old = settings(edit.old) or {}
     for key, setting in new.items():
-        lines = tuple(at for at in setting.lines if at in edit.added)
+        lines = tuple(at for at in setting.lines if at in edit.added_at)
         if not lines:
             continue
         before = old[key].value if key in old else None
         added = f"added `{short(edit.new[lines[0]])}`"
         if replaces_base_rules(key, before, new):
-            yield Change(
+            yield Loosening(
                 f"{added}: in a config that extends another, select replaces its whole rule list;"
                 " extend-select adds to it",
                 lines,
             )
         elif loosens(key, before, setting.value):
-            yield Change(added, lines)
+            yield Loosening(added, lines)
     removed = {line.strip() for line in edit.removed}
     for key, setting in old.items():
         if drops_a_check(key, setting.value, new):
@@ -64,7 +72,7 @@ def changes(edit: Edit) -> Iterator[Change]:
             gone = next(
                 (line for line in lines if line.strip() in removed), ".".join(map(str, key))
             )
-            yield Change(f"removed `{short(gone)}`", ())
+            yield Loosening(f"removed `{short(gone)}`", ())
 
 
 def loosens(key: Key, before: object, after: object) -> bool:
@@ -86,22 +94,11 @@ def loosens(key: Key, before: object, after: object) -> bool:
 
 def drops_a_check(key: Key, before: object, new: dict[Key, Setting]) -> bool:
     name = str(key[-1])
-    family = next((names for names in KEPT_IN if name in names), None)
-    if family:
-        kept = [
-            item
-            for other, setting in new.items()
-            if other[-1] in family
-            for item in items(setting.value)
-        ]
+    if name in KEEPS_A_CHECK:
+        kept = listed(new, KEEPS_A_CHECK[name])
         return any(item not in kept for item in items(before))
     if name == "filterwarnings":
-        kept = [
-            item
-            for other, setting in new.items()
-            if other[-1] == name
-            for item in items(setting.value)
-        ]
+        kept = listed(new, (name,))
         return any(error_filter(item) and item not in kept for item in items(before))
     after = new[key].value if key in new else None
     if name.lower().startswith("report"):
@@ -150,6 +147,13 @@ def pytest_option(arg: str, following: str | None) -> tuple[str, str | None]:
 def error_filter(item: object) -> bool:
     # A warning filter that makes the warnings it matches fail the test.
     return isinstance(item, str) and re.match(r"\s*error\s*(:|$)", item) is not None
+
+
+def listed(new: dict[Key, Setting], names: tuple[str, ...]) -> list[object]:
+    # The items of every setting with one of these names, in any table.
+    return [
+        item for key, setting in new.items() if key[-1] in names for item in items(setting.value)
+    ]
 
 
 def items(value: object) -> list[object]:

@@ -22,18 +22,20 @@ BODIES = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
-    new = [
-        (docstring, module) for docstring, module in docstrings(file.tree) if added(edit, docstring)
+    added_docstrings = [
+        (docstring, module)
+        for docstring, module in docstrings(file.tree)
+        if edit_adds(edit, docstring)
     ]
-    migration = (
-        "database" in stack.parts
-        and re.fullmatch(r"database/versions/[^/]+\.py", edit.rel) is not None
-    )
-    modules = [first_line(edit, docstring) for docstring, module in new if module and not migration]
-    if modules:
-        yield module_stop(modules, stack)
+    module_lines = [
+        first_line(edit, docstring)
+        for docstring, module in added_docstrings
+        if module and not migration(edit.rel, stack)
+    ]
+    if module_lines:
+        yield module_stop(module_lines, stack)
         return
-    others = [docstring for docstring, module in new if not module]
+    others = [docstring for docstring, module in added_docstrings if not module]
     if not others:
         return
     lines = [first_line(edit, docstring) for docstring in others]
@@ -41,13 +43,29 @@ def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
     if reader is None:
         yield internal_remind(lines)
         return
-    mcp_tool = re.fullmatch(rf"{stack.package}/api/mcp/tools/.+\.py", edit.rel) is not None
-    with_args = mcp_tool and any(
-        ARGS_SECTION.match(line)
-        for docstring in others
-        for line in edit.new[docstring.lineno - 1 : docstring.end_lineno]
+    with_args = mcp_tool(edit.rel, stack) and any(
+        args_section(edit, docstring) for docstring in others
     )
     yield outside_remind(reader, lines, stack, with_args=with_args)
+
+
+def migration(rel: str, stack: Stack) -> bool:
+    return (
+        "database" in stack.parts and re.fullmatch(r"database/versions/[^/]+\.py", rel) is not None
+    )
+
+
+def mcp_tool(rel: str, stack: Stack) -> bool:
+    return (
+        "api" in stack.parts
+        and re.fullmatch(rf"{stack.package}/api/mcp/tools/.+\.py", rel) is not None
+    )
+
+
+def args_section(edit: Edit, docstring: ast.Expr) -> bool:
+    return any(
+        ARGS_SECTION.match(line) for line in edit.new[docstring.lineno - 1 : docstring.end_lineno]
+    )
 
 
 def docstrings(tree: ast.Module) -> list[tuple[ast.Expr, bool]]:
@@ -63,9 +81,9 @@ def docstrings(tree: ast.Module) -> list[tuple[ast.Expr, bool]]:
     return sorted(found, key=lambda docstring: docstring[0].lineno)
 
 
-def added(edit: Edit, docstring: ast.Expr) -> bool:
+def edit_adds(edit: Edit, docstring: ast.Expr) -> bool:
     # A bare opening quote is often already in the file, so its first line of text counts as well.
-    return bool(edit.added & {docstring.lineno - 1, text_start(edit, docstring)})
+    return bool(edit.added_at & {docstring.lineno - 1, text_start(edit, docstring)})
 
 
 def text_start(edit: Edit, docstring: ast.Expr) -> int:

@@ -1,6 +1,7 @@
 import pytest
-from guard import APP, REMIND, SILENT, answer, edit, write
 from practice import Edit
+
+from guard import APP, REMIND, SILENT, answer, edit_call, write_call
 
 TWO_CONFLICTS = (
     "<<<<<<< HEAD\nx = 1  # noqa\n=======\nx = 2  # noqa\n>>>>>>> branch\n"
@@ -10,16 +11,16 @@ ONE_CONFLICT = "x = 2  # noqa\n<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> bran
 
 
 @pytest.mark.parametrize(
-    ("want", "change"),
+    ("want", "edit"),
     [
         pytest.param(
             SILENT,
-            write(APP, "x = (  # noqa\n"),
+            write_call(APP, "x = (  # noqa\n"),
             id="a Python file that does not parse after the edit",
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "<<<<<<< HEAD\nx = 1  # noqa\n=======\nx = 2  # noqa\n>>>>>>> branch\n",
                 "x = 2  # noqa\n",
@@ -29,7 +30,7 @@ ONE_CONFLICT = "x = 2  # noqa\n<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> bran
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> branch\n",
                 "y = 2\n",
@@ -39,7 +40,7 @@ ONE_CONFLICT = "x = 2  # noqa\n<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> bran
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> branch\n",
                 "y = 3  # the provider pads amounts\n",
@@ -49,5 +50,5 @@ ONE_CONFLICT = "x = 2  # noqa\n<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> bran
         ),
     ],
 )
-def test_answer(want: str, change: Edit) -> None:
-    assert answer(change) == want
+def test_answer(want: str, edit: Edit) -> None:
+    assert answer(edit) == want

@@ -7,6 +7,7 @@ import config
 import docstrings
 import excepts
 import logs
+import pyproject
 import skipped_checks
 import testing
 from practice import Edit, Finding, Stack
@@ -14,13 +15,24 @@ from source import parse_python
 
 # The files beside Python whose comments start with `#`: config files and data files.
 COMMENTED = re.compile(r"(^|/)(Makefile|[^/]+\.mk|\.bandit|\.?pytest\.ini)$|\.(toml|ya?ml)$")
+PYPROJECT = re.compile(r"(^|/)pyproject\.toml$")
+# pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
+PRE_COMMIT = re.compile(r"(^|/)(\.pre-commit-config|pre-commit\.base)\.yaml$")
+MAKEFILE = re.compile(r"(^|/)Makefile$")
 
 
 def findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
+    # No rule reads a CI workflow: the owner, who alone merges a PR, reviews each CI change in it.
     if edit.rel.endswith(".py"):
         yield from python_findings(edit, stack)
-    elif COMMENTED.search(edit.rel):
-        yield from config.check(edit)
+        return
+    if PYPROJECT.search(edit.rel):
+        yield from config.stop(edit, pyproject.loosenings(edit))
+    elif PRE_COMMIT.search(edit.rel):
+        yield from config.stop(edit, config.precommit_loosenings(edit))
+    elif MAKEFILE.search(edit.rel):
+        yield from config.stop(edit, config.makefile_loosenings(edit))
+    if COMMENTED.search(edit.rel):
         yield from comments.in_text(edit)
 
 

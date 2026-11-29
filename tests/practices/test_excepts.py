@@ -1,22 +1,23 @@
 import pytest
-from guard import APP, COMMONS, REMIND, SILENT, STOP, TEST, TRIED, answer, edit
 from practice import Edit
+
+from guard import APP, COMMONS, IN_TESTS, REMIND, SILENT, STOP, TRIED, answer, edit_call
 
 BODY = "def f():\n    y = f()"
 TRY = "    try:\n        y = f()\n    except ValueError:"
 
 
 @pytest.mark.parametrize(
-    ("want", "change"),
+    ("want", "edit"),
     [
         pytest.param(
             REMIND,
-            edit(APP, "    y = f()", f"{TRY}\n        y = None", BODY),
+            edit_call(APP, "    y = f()", f"{TRY}\n        y = None", BODY),
             id="new except without a reason",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 f"{TRY}  # the provider sends blanks for missing amounts\n        y = None",
@@ -26,7 +27,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 f"{TRY}\n        # The provider sends blanks for missing amounts.\n        y = None",
@@ -36,7 +37,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 "    try:\n        y = f()\n    # The provider sends blanks for missing amounts.\n"
@@ -47,7 +48,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 f"{TRY}  # the provider sends blanks\n        y = None\n    except KeyError:\n        y = 0",
@@ -57,7 +58,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 "    try:\n        y = f()\n"
@@ -68,17 +69,17 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             REMIND,
-            edit(COMMONS, "    y = f()", f"{TRY}\n        y = None", BODY),
+            edit_call(COMMONS, "    y = f()", f"{TRY}\n        y = None", BODY),
             id="new except in another top-level folder",
         ),
         pytest.param(
             SILENT,
-            edit(TEST, "    y = f()", f"{TRY}\n        y = None", BODY),
+            edit_call(IN_TESTS, "    y = f()", f"{TRY}\n        y = None", BODY),
             id="new except in tests",
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "# the provider sends blanks\nexcept ValueError:",
                 "except ValueError:  # the provider sends blanks",
@@ -88,7 +89,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 f"{TRY}\n        y = None",
                 "try:\n    y = f()\nexcept ValueError:\n    y = None",
@@ -97,7 +98,7 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "except Exception:",
                 f"except Exception:  # noqa: BLE001 any failure is unhealthy. {TRIED}",
@@ -107,12 +108,12 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
         pytest.param(
             SILENT,
-            edit(APP, "if a:\n    y = f()  # noqa", "y = f()  # noqa"),
+            edit_call(APP, "if a:\n    y = f()  # noqa", "y = f()  # noqa"),
             id="old bare noqa re-indented",
         ),
         pytest.param(
             STOP,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 "    try:\n        y = f()\n    except Exception:  # noqa: BLE001\n        y = None",
@@ -122,5 +123,5 @@ TRY = "    try:\n        y = f()\n    except ValueError:"
         ),
     ],
 )
-def test_answer(want: str, change: Edit) -> None:
-    assert answer(change) == want
+def test_answer(want: str, edit: Edit) -> None:
+    assert answer(edit) == want

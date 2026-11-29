@@ -1,24 +1,25 @@
 import pytest
-from guard import APP, COMMONS, REMIND, SILENT, TEST, answer, edit
 from practice import Edit
+
+from guard import APP, COMMONS, IN_TESTS, REMIND, SILENT, answer, edit_call
 
 BODY = "def f():\n    y = f()"
 ASYNC_BODY = "async def f():\n    y = f()"
 
 
 @pytest.mark.parametrize(
-    ("want", "change"),
+    ("want", "edit"),
     [
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP, "    y = f()", '    y = f()\n    log.info("rows_loaded", count=len(y))', BODY
             ),
             id="new info log",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 '    y = f()\n    await log.adebug("Lock user: Start")',
@@ -28,7 +29,7 @@ ASYNC_BODY = "async def f():\n    y = f()"
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 '    y = f()\n    await log.awarning(\n        "refresh_expired",\n        user_id=1,\n    )',
@@ -38,27 +39,27 @@ ASYNC_BODY = "async def f():\n    y = f()"
         ),
         pytest.param(
             REMIND,
-            edit(APP, "    y = f()", '    y = f()\n    logger.error("boom")', BODY),
+            edit_call(APP, "    y = f()", '    y = f()\n    logger.error("boom")', BODY),
             id="logger name, not log",
         ),
         pytest.param(
             REMIND,
-            edit(COMMONS, "    y = f()", '    y = f()\n    log.info("rows_loaded")', BODY),
+            edit_call(COMMONS, "    y = f()", '    y = f()\n    log.info("rows_loaded")', BODY),
             id="log in another top-level folder",
         ),
         pytest.param(
             SILENT,
-            edit(TEST, "    y = f()", '    y = f()\n    log.info("rows_loaded")', BODY),
+            edit_call(IN_TESTS, "    y = f()", '    y = f()\n    log.info("rows_loaded")', BODY),
             id="log in tests",
         ),
         pytest.param(
             SILENT,
-            edit(APP, 'if a:\n    log.info("rows_loaded")', 'log.info("rows_loaded")'),
+            edit_call(APP, 'if a:\n    log.info("rows_loaded")', 'log.info("rows_loaded")'),
             id="old log re-indented",
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 '    # sampled upstream\n    log.info("rows_loaded")',
                 '    log.info("rows_loaded")  # sampled upstream',
@@ -68,10 +69,10 @@ ASYNC_BODY = "async def f():\n    y = f()"
         ),
         pytest.param(
             SILENT,
-            edit(APP, "    y = f()", '    y = f()\n    catalog.info("x")', BODY),
+            edit_call(APP, "    y = f()", '    y = f()\n    catalog.info("x")', BODY),
             id="not a logger (catalog.info)",
         ),
     ],
 )
-def test_answer(want: str, change: Edit) -> None:
-    assert answer(change) == want
+def test_answer(want: str, edit: Edit) -> None:
+    assert answer(edit) == want

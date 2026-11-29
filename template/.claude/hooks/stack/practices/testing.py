@@ -14,7 +14,7 @@ def check(edit: Edit, new: PythonFile, old: PythonFile | None, stack: Stack) -> 
     added = [
         test.name
         for test in sorted(tests(new.tree), key=lambda test: test.lineno)
-        if test.lineno - 1 in edit.added and test.name not in before
+        if test.lineno - 1 in edit.added_at and test.name not in before
     ]
     if not added:
         return

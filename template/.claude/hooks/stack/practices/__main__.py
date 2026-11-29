@@ -7,16 +7,14 @@ from pathlib import Path
 from checks import findings
 from practice import Edit, Stack
 
-edit = json.load(sys.stdin)
+payload = json.load(sys.stdin)
 answers = json.loads((Path(__file__).parent.parent / "stack.json").read_text())
-for finding in findings(
-    Edit(
-        rel=edit["rel"],
-        old=edit["old"],
-        new=edit["new"],
-        added=frozenset(line["at"] for line in edit["added"]),
-        removed=edit["removed"],
-    ),
-    Stack(package=answers["package"], parts=frozenset(answers["parts"])),
-):
+edit = Edit(
+    rel=payload["rel"],
+    old=payload["old"],
+    new=payload["new"],
+    added_at=frozenset(line["at"] for line in payload["added"]),
+    removed=payload["removed"],
+)
+for finding in findings(edit, Stack(package=answers["package"], parts=frozenset(answers["parts"]))):
     print(json.dumps(asdict(finding)))

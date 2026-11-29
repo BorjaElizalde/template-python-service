@@ -2,6 +2,7 @@
 import ast
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from practice import Edit, Finding, reason_form, reason_steps, short
 from source import PythonFile, comments_above
@@ -39,7 +40,7 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
 
 
 def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
-    for at in sorted(edit.added & file.comments.keys()):
+    for at in sorted(edit.added_at & file.comments.keys()):
         comment = file.comments[at]
         stands_alone = edit.new[at].lstrip().startswith("#")
         form = comment_form(
@@ -51,88 +52,100 @@ def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
 
 def comment_form(comment: str, above: str, *, stands_alone: bool) -> str | None:
     # The form a stop shows for a skip that lacks its code or reason; None when nothing lacks.
-    def found(directive: str) -> bool:
+    def holds(directive: str) -> bool:
         return re.search(directive, comment, re.IGNORECASE) is not None
 
-    def given(directive: str) -> bool:
+    def reasoned(directive: str) -> bool:
         # The comment holds the directive, and the text after it or the lines above the reason.
         match = re.search(directive + "(?P<reason>.*)$", comment, re.IGNORECASE)
         return match is not None and (reason_form(match["reason"]) or reason_form(above))
 
-    if found(r"#\s*(ruff:\s*)?noqa\b"):
-        if given(r"#\s*(ruff:\s*)?noqa:\s*[a-z]+[0-9]+(\s*,\s*[a-z]+[0-9]+)*"):
+    if holds(r"#\s*(ruff:\s*)?noqa\b"):
+        if reasoned(r"#\s*(ruff:\s*)?noqa:\s*[a-z]+[0-9]+(\s*,\s*[a-z]+[0-9]+)*"):
             return None
         return "# noqa: <rule code> <reason>"
-    if found(r"#\s*type:\s*ignore\b"):
+    if holds(r"#\s*type:\s*ignore\b"):
         return (
             "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not"
             " read # type: ignore)"
         )
-    if found(r"#\s*pyright:\s*ignore\b"):
+    if holds(r"#\s*pyright:\s*ignore\b"):
         return (
             None
-            if given(r"pyright:\s*ignore\[[^\]]+\]")
+            if reasoned(r"pyright:\s*ignore\[[^\]]+\]")
             else "# pyright: ignore[<rule name>] <reason>"
         )
-    if stands_alone and found(r"^#\s*pyright:"):
+    if stands_alone and holds(r"^#\s*pyright:"):
         return (
             None
             if reason_form(above)
             else "<reason> on the comment lines above the # pyright: directive"
         )
-    if found(r"#\s*nosec\b"):
-        return None if given(r"nosec\s+b[0-9]+(\s*,\s*b[0-9]+)*") else "# nosec <test ID> <reason>"
-    if found(r"#\s*pragma:?\s*no\s*cover"):
-        return None if given(r"no\s*cover") else "# pragma: no cover <reason>"
-    if found(r"#\s*fmt:\s*skip\b"):
-        if given(r"fmt:\s*skip\s*(#|$)"):
+    if holds(r"#\s*nosec\b"):
+        return (
+            None if reasoned(r"nosec\s+b[0-9]+(\s*,\s*b[0-9]+)*") else "# nosec <test ID> <reason>"
+        )
+    if holds(r"#\s*pragma:?\s*no\s*cover"):
+        return None if reasoned(r"no\s*cover") else "# pragma: no cover <reason>"
+    if holds(r"#\s*fmt:\s*skip\b"):
+        if reasoned(r"fmt:\s*skip\s*(#|$)"):
             return None
         return "# fmt: skip  # <reason>  (the second # is required)"
-    if found(r"#\s*fmt:\s*off\b"):
-        if stands_alone and found(r"^#\s*fmt:\s*off\s*$") and reason_form(above):
+    if holds(r"#\s*fmt:\s*off\b"):
+        if stands_alone and holds(r"^#\s*fmt:\s*off\s*$") and reason_form(above):
             return None
         return "<reason> on the comment lines above; # fmt: off must stand alone"
-    if found(r"#.*jscpd:ignore-start"):
-        if given("jscpd:ignore-start"):
+    if holds(r"#.*jscpd:ignore-start"):
+        if reasoned("jscpd:ignore-start"):
             return None
         return "# jscpd:ignore-start <reason>, and # jscpd:ignore-end after the copy"
     return None
 
 
+@dataclass(frozen=True)
+class PytestSkip:
+    node: ast.expr
+    form: str
+    # A skip states why in its call, as reason="..."; a warning filter has no such argument.
+    takes_a_reason: bool
+    reason: str = ""
+
+
 def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
     # Judged when the edit adds any of its lines, so a call that ruff format split is read whole.
-    for node, why, form in pytest_skips(file.tree):
-        lines = range(node.lineno - 1, node.end_lineno or node.lineno)
-        if edit.added.isdisjoint(lines):
+    for skip in pytest_skips(file.tree):
+        lines = range(skip.node.lineno - 1, skip.node.end_lineno or skip.node.lineno)
+        if edit.added_at.isdisjoint(lines):
             continue
         comments = "\n".join(file.comments[at] for at in lines if at in file.comments)
         above = comments_above(edit.new, lines.start, file.comments)
-        if why is None or not (reason_form(f"{why}\n{comments}") or reason_form(above)):
-            yield lines.start, form
+        lacks_its_reason = skip.takes_a_reason and not skip.reason
+        if lacks_its_reason or not (
+            reason_form(f"{skip.reason}\n{comments}") or reason_form(above)
+        ):
+            yield lines.start, skip.form
 
 
-def pytest_skips(tree: ast.Module) -> Iterator[tuple[ast.expr, str | None, str]]:
-    # Each with the reason its call gives: "" where it needs none, None where it gives none.
+def pytest_skips(tree: ast.Module) -> Iterator[PytestSkip]:
     called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = dotted(node.func)
             if name in SKIP_MARKS:
-                yield node, text_of(keyword(node, "reason")), MARK_FORM
-            elif name == "pytest.skip":
-                yield (
-                    node,
-                    text_of(node.args[0] if node.args else keyword(node, "reason")),
-                    SKIP_FORM,
+                yield PytestSkip(
+                    node, MARK_FORM, takes_a_reason=True, reason=text_of(keyword(node, "reason"))
                 )
+            elif name == "pytest.skip":
+                reason = node.args[0] if node.args else keyword(node, "reason")
+                yield PytestSkip(node, SKIP_FORM, takes_a_reason=True, reason=text_of(reason))
             elif lets_warnings_pass(node):
-                yield node, "", FILTER_FORM
+                yield PytestSkip(node, FILTER_FORM, takes_a_reason=False)
         elif (
             isinstance(node, ast.Attribute)
             and dotted(node) in SKIP_MARKS
             and id(node) not in called
         ):
-            yield node, None, MARK_FORM
+            yield PytestSkip(node, MARK_FORM, takes_a_reason=True)
 
 
 def lets_warnings_pass(call: ast.Call) -> bool:
@@ -148,7 +161,7 @@ def lets_warnings_pass(call: ast.Call) -> bool:
         filters = call.args[1:]
     else:
         return False
-    return not (len(filters) == 1 and re.match(r"\s*error\s*(:|$)", text_of(filters[0]) or ""))
+    return not (len(filters) == 1 and re.match(r"\s*error\s*(:|$)", text_of(filters[0])))
 
 
 def dotted(node: ast.expr) -> str:
@@ -161,8 +174,8 @@ def keyword(call: ast.Call, name: str) -> ast.expr | None:
     return next((kw.value for kw in call.keywords if kw.arg == name), None)
 
 
-def text_of(node: ast.expr | None) -> str | None:
-    # A string literal's text, or an f-string's source; None for anything else, and for "".
+def text_of(node: ast.expr | None) -> str:
+    # A string literal's text, or an f-string's source; "" for anything else.
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value or None
-    return ast.unparse(node) if isinstance(node, ast.JoinedStr) else None
+        return node.value
+    return ast.unparse(node) if isinstance(node, ast.JoinedStr) else ""

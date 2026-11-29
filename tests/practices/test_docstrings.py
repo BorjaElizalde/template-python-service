@@ -1,21 +1,22 @@
 import pytest
+from practice import Edit, Stack
+
 from guard import (
     APP,
     EVERY_PART,
+    IN_TESTS,
     MIGRATION,
     NO_PART,
     REMIND,
     ROUTER,
     SILENT,
     STOP,
-    TEST,
     TOOL,
     answer,
-    edit,
+    edit_call,
     says,
-    write,
+    write_call,
 )
-from practice import Edit, Stack
 
 ARGS = '    """Do the thing.\n\n    Args:\n        x: the thing.\n    """'
 BATCH_CLI = "app/batch/main.py"
@@ -26,45 +27,49 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
 
 
 @pytest.mark.parametrize(
-    ("want", "change"),
+    ("want", "edit"),
     [
         # Functions, classes and tests off the outside surface: the reminder for internal code.
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n    """Do the thing."""'),
+            edit_call(APP, "def f():", 'def f():\n    """Do the thing."""'),
             id="one-line docstring",
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n    """Do the thing.\n\n    Long story.\n    """'),
+            edit_call(
+                APP, "def f():", 'def f():\n    """Do the thing.\n\n    Long story.\n    """'
+            ),
             id="multi-line docstring",
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", "def f():\n    '''Do the thing.'''"),
+            edit_call(APP, "def f():", "def f():\n    '''Do the thing.'''"),
             id="single-quote triple docstring",
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n    r"""Match \\d+ digits."""'),
+            edit_call(APP, "def f():", 'def f():\n    r"""Match \\d+ digits."""'),
             id="r-prefixed docstring",
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n    U"""Do the thing."""'),
+            edit_call(APP, "def f():", 'def f():\n    U"""Do the thing."""'),
             id="U-prefixed docstring",
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n    "Do the thing."'),
+            edit_call(APP, "def f():", 'def f():\n    "Do the thing."'),
             id="plain-quote docstring",
         ),
         pytest.param(
-            REMIND, edit(APP, "class Plan:", 'class Plan:\n    """A plan."""'), id="class docstring"
+            REMIND,
+            edit_call(APP, "class Plan:", 'class Plan:\n    """A plan."""'),
+            id="class docstring",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 ") -> int:",
                 ') -> int:\n    """Return x."""',
@@ -74,12 +79,12 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f():", 'def f():\n\n    """Do the thing."""'),
+            edit_call(APP, "def f():", 'def f():\n\n    """Do the thing."""'),
             id="blank line between def and docstring",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "def f():\n    pass",
                 'def f():\n    """\n    Do the thing.\n    """\n    pass',
@@ -89,12 +94,12 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(TEST, "def test_x():", 'def test_x():\n    """Checks x."""'),
+            edit_call(IN_TESTS, "def test_x():", 'def test_x():\n    """Checks x."""'),
             id="test docstring",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 MIGRATION,
                 "def upgrade() -> None:",
                 'def upgrade() -> None:\n    """Upgrade schema."""',
@@ -103,7 +108,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "def f():",
                 'def f():\n    """Returns None when the user has no provider, so callers skip it."""',
@@ -112,7 +117,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 APP,
                 "# Callers must hold the user lock.\ndef f():",
                 'def f():\n    """Callers must hold the user lock."""',
@@ -121,12 +126,12 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(APP, "def f(x):", f"def f(x):\n{ARGS}"),
+            edit_call(APP, "def f(x):", f"def f(x):\n{ARGS}"),
             id="Args: on a function, which the reminder rules out",
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 TOOL,
                 "async def list_items():",
                 'async def list_items():\n    """List them.\n\n    Returns:\n        The items.\n    """',
@@ -135,11 +140,13 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         # Module docstrings stop, except a migration's.
         pytest.param(
-            STOP, write(APP, '"""Service helpers."""\nimport os\n'), id="module docstring, new file"
+            STOP,
+            write_call(APP, '"""Service helpers."""\nimport os\n'),
+            id="module docstring, new file",
         ),
         pytest.param(
             STOP,
-            edit(
+            edit_call(
                 APP,
                 "import os",
                 '"""Service helpers."""\nimport os',
@@ -149,12 +156,12 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             STOP,
-            write(ROUTER, '"""User endpoints."""\nfrom fastapi import APIRouter\n'),
+            write_call(ROUTER, '"""User endpoints."""\nfrom fastapi import APIRouter\n'),
             id="module docstring in a router",
         ),
         pytest.param(
             SILENT,
-            write(
+            write_call(
                 MIGRATION,
                 '"""add x\n\nRevision ID: abc123\nRevises: def456\n"""\nfrom alembic import op\n',
             ),
@@ -163,7 +170,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         # On the outside surface: the reminder for that reader.
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 ROUTER,
                 "async def get_me():",
                 'async def get_me():\n    """Return the signed-in user."""',
@@ -172,7 +179,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 "app/api/v1/responses.py",
                 "class UserResponse(APIBaseModel):",
                 'class UserResponse(APIBaseModel):\n    """A user of the team."""',
@@ -181,7 +188,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 "app/api/v1/core/schemas.py",
                 "class TagCreate(APIBaseModel):",
                 'class TagCreate(APIBaseModel):\n    """A tag to add to an item."""',
@@ -190,7 +197,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 "app/types.py",
                 "class Status(str, Enum):",
                 'class Status(str, Enum):\n    """How urgent an item is."""',
@@ -199,7 +206,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 TOOL,
                 "async def list_items():",
                 'async def list_items():\n    """List the team\'s items."""',
@@ -208,7 +215,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 "app/api/mcp/tools/guides/case.py",
                 "async def get_guide():",
                 'async def get_guide():\n    """Call this first."""',
@@ -217,7 +224,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(
+            edit_call(
                 "app/api/mcp/responses.py",
                 "class OverviewResponse(MCPBaseModel):",
                 'class OverviewResponse(MCPBaseModel):\n    """Current net position."""',
@@ -226,28 +233,28 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             REMIND,
-            edit(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
+            edit_call(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
             id="batch CLI command",
         ),
         # Strings that are not docstrings.
         pytest.param(
             SILENT,
-            edit(APP, "x = 1", 'SQL = """\nSELECT 1\n"""\nx = 1'),
+            edit_call(APP, "x = 1", 'SQL = """\nSELECT 1\n"""\nx = 1'),
             id="SQL assigned to a name",
         ),
         pytest.param(
             SILENT,
-            edit(APP, "x = 1", 'GUIDE = """\\\nSteps:\n"""\nx = 1'),
+            edit_call(APP, "x = 1", 'GUIDE = """\\\nSteps:\n"""\nx = 1'),
             id="text ending on a colon line",
         ),
         pytest.param(
             SILENT,
-            edit(APP, "x = 1", 'GUIDE = """\n# Heading\n"""\nx = 1'),
+            edit_call(APP, "x = 1", 'GUIDE = """\n# Heading\n"""\nx = 1'),
             id="text with a markdown heading",
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 '    y = cur.execute(\n        """\n        SELECT 1\n        """\n    )',
@@ -257,7 +264,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 "    y = f()",
                 '    raise ValueError(\n        f"""bad {y}"""\n    )',
@@ -267,18 +274,18 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             SILENT,
-            edit(APP, "def f(x):", 'def f(x):\n    f"""{x}"""'),
+            edit_call(APP, "def f(x):", 'def f(x):\n    f"""{x}"""'),
             id="f-string where a docstring would go",
         ),
         pytest.param(
             SILENT,
-            edit(APP, "def f():", 'def f():\n    b"""raw"""'),
+            edit_call(APP, "def f():", 'def f():\n    b"""raw"""'),
             id="bytes where a docstring would go",
         ),
         pytest.param(
             SILENT,
-            edit(
-                TEST,
+            edit_call(
+                IN_TESTS,
                 "    rows = parse(x)",
                 '    rows = parse("""\n    a,b\n    """)',
                 "def test_x():\n    rows = parse(x)",
@@ -287,7 +294,7 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             SILENT,
-            edit(
+            edit_call(
                 APP,
                 'def f():\n    """Do the thing."""\n    pass',
                 'class A:\n    def f():\n        """Do the thing."""\n        pass',
@@ -296,48 +303,48 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         pytest.param(
             SILENT,
-            edit(APP, "x = 1", 'GUIDE = """\nReturns:\n"""\nx = 1'),
+            edit_call(APP, "x = 1", 'GUIDE = """\nReturns:\n"""\nx = 1'),
             id="text with a Returns: line",
         ),
     ],
 )
-def test_answer(want: str, change: Edit) -> None:
-    assert answer(change) == want
+def test_answer(want: str, edit: Edit) -> None:
+    assert answer(edit) == want
 
 
 @pytest.mark.parametrize(
-    ("want", "change", "stack"),
+    ("want", "edit", "stack"),
     [
         pytest.param(
             STOP,
-            write(MIGRATION, '"""add x\n\nRevision ID: abc123\n"""\nfrom alembic import op\n'),
+            write_call(MIGRATION, '"""add x\n\nRevision ID: abc123\n"""\nfrom alembic import op\n'),
             NO_PART,
             id="no part: a module docstring in database/versions",
         ),
         pytest.param(
             SILENT,
-            write(MIGRATION, '"""add x\n\nRevision ID: abc123\n"""\nfrom alembic import op\n'),
+            write_call(MIGRATION, '"""add x\n\nRevision ID: abc123\n"""\nfrom alembic import op\n'),
             DATABASE,
             id="database alone: a migration module docstring",
         ),
     ],
 )
-def test_answer_by_parts(want: str, change: Edit, stack: Stack) -> None:
-    assert answer(change, stack) == want
+def test_answer_by_parts(want: str, edit: Edit, stack: Stack) -> None:
+    assert answer(edit, stack) == want
 
 
 @pytest.mark.parametrize(
-    ("phrase", "change", "stack"),
+    ("phrase", "edit", "stack"),
     [
         pytest.param(
             "the Args: section becomes the parameter descriptions",
-            edit(TOOL, "async def list_items(x):", f"async def list_items(x):\n{ARGS}"),
+            edit_call(TOOL, "async def list_items(x):", f"async def list_items(x):\n{ARGS}"),
             EVERY_PART,
             id="Args: on an MCP tool, which fastmcp reads",
         ),
         pytest.param(
             "prefers code that explains itself",
-            edit(
+            edit_call(
                 ROUTER,
                 "async def get_me():",
                 'async def get_me():\n    """Return the signed-in user."""',
@@ -347,13 +354,13 @@ def test_answer_by_parts(want: str, change: Edit, stack: Stack) -> None:
         ),
         pytest.param(
             "(--help)",
-            edit(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
+            edit_call(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
             BATCH,
             id="batch: the CLI docstring's reader is --help",
         ),
         pytest.param(
             "(the MCP client)",
-            edit(
+            edit_call(
                 TOOL,
                 "async def list_items():",
                 'async def list_items():\n    """List the team\'s items."""',
@@ -363,32 +370,32 @@ def test_answer_by_parts(want: str, change: Edit, stack: Stack) -> None:
         ),
     ],
 )
-def test_message_says(phrase: str, change: Edit, stack: Stack) -> None:
-    assert phrase in says(change, stack)
+def test_message_says(phrase: str, edit: Edit, stack: Stack) -> None:
+    assert phrase in says(edit, stack)
 
 
 @pytest.mark.parametrize(
-    ("phrase", "change", "stack"),
+    ("phrase", "edit", "stack"),
     [
         pytest.param(
             "Alembic",
-            edit(APP, "import os", '"""Service helpers."""\nimport os'),
+            edit_call(APP, "import os", '"""Service helpers."""\nimport os'),
             NO_PART,
             id="no part: the module docstring stop names no migration",
         ),
         pytest.param(
             "ERR_",
-            edit(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
+            edit_call(BATCH_CLI, RUN, f'{RUN}\n    """Run the named batch task."""'),
             BATCH,
             id="batch: the CLI docstring's reminder asks for no API error code",
         ),
         pytest.param(
             "the Args: section",
-            edit(ROUTER, "async def get_me(x):", f"async def get_me(x):\n{ARGS}"),
+            edit_call(ROUTER, "async def get_me(x):", f"async def get_me(x):\n{ARGS}"),
             EVERY_PART,
             id="Args: on an endpoint gets no word on fastmcp",
         ),
     ],
 )
-def test_message_leaves_out(phrase: str, change: Edit, stack: Stack) -> None:
-    assert phrase not in says(change, stack)
+def test_message_leaves_out(phrase: str, edit: Edit, stack: Stack) -> None:
+    assert phrase not in says(edit, stack)
