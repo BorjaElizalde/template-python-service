@@ -54,54 +54,58 @@ def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
 
 def comment_form(comment: str, above: str, *, stands_alone: bool) -> str | None:
     # The form a stop shows for a skip that lacks its code or reason; None when nothing lacks.
-    def holds(directive: str) -> bool:
-        return re.search(directive, comment, re.IGNORECASE) is not None
-
-    def reasoned(directive: str) -> bool:
-        # The comment holds the directive, and the text after it or the lines above the reason.
-        match = re.search(directive + "(?P<reason>.*)$", comment, re.IGNORECASE)
-        return match is not None and (reason_form(match["reason"]) or reason_form(above))
-
-    if holds(r"#\s*(ruff:\s*)?noqa\b"):
-        if reasoned(r"#\s*(ruff:\s*)?noqa:\s*[a-z]+[0-9]+(\s*,\s*[a-z]+[0-9]+)*"):
+    if holds(comment, r"#\s*(ruff:\s*)?noqa\b"):
+        if reasoned(comment, r"#\s*(ruff:\s*)?noqa:\s*[a-z]+[0-9]+(\s*,\s*[a-z]+[0-9]+)*", above):
             return None
         return "# noqa: <rule code> <reason>"
-    if holds(r"#\s*type:\s*ignore\b"):
+    if holds(comment, r"#\s*type:\s*ignore\b"):
         return (
             "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not"
             " read # type: ignore)"
         )
-    if holds(r"#\s*pyright:\s*ignore\b"):
+    if holds(comment, r"#\s*pyright:\s*ignore\b"):
         return (
             None
-            if reasoned(r"pyright:\s*ignore\[[^\]]+\]")
+            if reasoned(comment, r"pyright:\s*ignore\[[^\]]+\]", above)
             else "# pyright: ignore[<rule name>] <reason>"
         )
-    if stands_alone and holds(r"^#\s*pyright:"):
+    if stands_alone and holds(comment, r"^#\s*pyright:"):
         return (
             None
             if reason_form(above)
             else "<reason> on the comment lines above the # pyright: directive"
         )
-    if holds(r"#\s*nosec\b"):
+    if holds(comment, r"#\s*nosec\b"):
         return (
-            None if reasoned(r"nosec\s+b[0-9]+(\s*,\s*b[0-9]+)*") else "# nosec <test ID> <reason>"
+            None
+            if reasoned(comment, r"nosec\s+b[0-9]+(\s*,\s*b[0-9]+)*", above)
+            else "# nosec <test ID> <reason>"
         )
-    if holds(r"#\s*pragma:?\s*no\s*cover"):
-        return None if reasoned(r"no\s*cover") else "# pragma: no cover <reason>"
-    if holds(r"#\s*fmt:\s*skip\b"):
-        if reasoned(r"fmt:\s*skip\s*(#|$)"):
+    if holds(comment, r"#\s*pragma:?\s*no\s*cover"):
+        return None if reasoned(comment, r"no\s*cover", above) else "# pragma: no cover <reason>"
+    if holds(comment, r"#\s*fmt:\s*skip\b"):
+        if reasoned(comment, r"fmt:\s*skip\s*(#|$)", above):
             return None
         return "# fmt: skip  # <reason>  (the second # is required)"
-    if holds(r"#\s*fmt:\s*off\b"):
-        if stands_alone and holds(r"^#\s*fmt:\s*off\s*$") and reason_form(above):
+    if holds(comment, r"#\s*fmt:\s*off\b"):
+        if stands_alone and holds(comment, r"^#\s*fmt:\s*off\s*$") and reason_form(above):
             return None
         return "<reason> on the comment lines above; # fmt: off must stand alone"
-    if holds(r"#.*jscpd:ignore-start"):
-        if reasoned("jscpd:ignore-start"):
+    if holds(comment, r"#.*jscpd:ignore-start"):
+        if reasoned(comment, "jscpd:ignore-start", above):
             return None
         return "# jscpd:ignore-start <reason>, and # jscpd:ignore-end after the copy"
     return None
+
+
+def holds(comment: str, directive: str) -> bool:
+    return re.search(directive, comment, re.IGNORECASE) is not None
+
+
+def reasoned(comment: str, directive: str, above: str) -> bool:
+    # The comment holds the directive, and the text after it or the lines above the reason.
+    match = re.search(directive + "(?P<reason>.*)$", comment, re.IGNORECASE)
+    return match is not None and (reason_form(match["reason"]) or reason_form(above))
 
 
 @dataclass(frozen=True)
