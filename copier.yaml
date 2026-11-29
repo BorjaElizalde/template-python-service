@@ -45,4 +45,4 @@ gate_paths_ignore:
   default:
     "**.md": no check reads Markdown
     "**.ipynb": no check reads them. Tried notebooks/**, but it has .py files.
-    ".claude/*/**": no check reads them. Tried .claude/**, but make reads .claude/agentic.mk.
+    ".claude/*/**": the harness; updates gate it. Tried .claude/**, but make reads agentic.mk.
