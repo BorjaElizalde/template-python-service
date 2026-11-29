@@ -12,7 +12,13 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any
+
+# The template renders the JSON this test reads, in the shape the TypedDicts below state, and a
+# shape a cast gets wrong still fails the check that reads it, with a KeyError.
+# Tried TypeIs functions, the ban's fix, but basedpyright reports json.loads's Any result as soon
+# as a function takes it to narrow it.
+# Tried pydantic, but the render test runs on uvx's pytest alone.
+from typing import TypedDict, cast  # noqa: TID251
 
 import pytest
 
@@ -75,6 +81,39 @@ OWN_HOOK = (
 REASON = "A fixture GitHub never issued. Tried a stub, but it hides the token format."
 
 
+class Stack(TypedDict):
+    package: str
+    parts: list[str]
+
+
+class Jscpd(TypedDict):
+    ignore: list[str]
+
+
+class Hook(TypedDict):
+    command: str
+
+
+class Matcher(TypedDict):
+    hooks: list[Hook]
+
+
+class Hooks(TypedDict):
+    PreToolUse: list[Matcher]
+
+
+class Settings(TypedDict):
+    hooks: Hooks
+
+
+class Decision(TypedDict, total=False):
+    permissionDecision: str
+
+
+class HookAnswer(TypedDict, total=False):
+    hookSpecificOutput: Decision
+
+
 @pytest.fixture
 def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     for role in ("AUTHOR", "COMMITTER"):
@@ -120,8 +159,7 @@ def agentic_template(out: Path) -> Path:
 
 
 def this_repository(out: Path, agentic: Path) -> Path:
-    # v0 a release from before the bundle, which had no guard, and main the working tree, committed
-    # or not.
+    # v0 stands for a release from before the bundle, which had no guard against a branch copy.
     versions = out / "versions"
     shutil.copytree(ROOT, versions, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     git(versions, "init", "-q", "-b", "main")
@@ -146,8 +184,7 @@ def build(out: Path, versions: Path, tag: str, *make_variables: str) -> None:
 
 
 def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
-    # A two-layer project on an earlier agentic release, which the README's first step brings
-    # forward.
+    # On an earlier agentic release, which the README's first step brings forward.
     two_layers = out / "two-layers"
     earlier = git(agentic, "describe", "--tags", "--abbrev=0", "HEAD~1").strip()
     copier("copy", "--vcs-ref", earlier, *AGENTIC_ANSWERS, agentic, two_layers)
@@ -160,9 +197,8 @@ def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
 
 
 def project_copy(out: Path, versions: Path) -> Path:
-    # The two-layer project's agentic layer records gate_paths_ignore as empty, so this project
-    # answers the same.
     project = out / "project"
+    # The two-layer project's agentic answers record gate_paths_ignore as empty.
     empty_gate_paths_ignore = ("--data", "gate_paths_ignore={}")
     copier("copy", *AGENTIC_ANSWERS, *PYTHON_ANSWERS, *empty_gate_paths_ignore, versions, project)
     return project
@@ -177,7 +213,10 @@ def check_copies_of_the_newest_release(
     project: Path,
 ) -> None:
     with subtests.test(
-        "a copy of this template's newest release gives the two layers' files, with one answers file"
+        msg=(
+            "a copy of this template's newest release gives the two layers' files, with one"
+            " answers file"
+        )
     ):
         excluded = (".git", ".copier-answers.*", "renovate.json", "MEMORY.md")
         assert differences(two_layers, project, *excluded) == []
@@ -211,7 +250,10 @@ def check_copies_of_the_newest_release(
     (two_layers / "renovate.json").write_text("{}\n")
     commit(two_layers, "own")
     with subtests.test(
-        "the README's steps move a two-layer project to one answers file, keeping its answers and seeded files"
+        msg=(
+            "the README's steps move a two-layer project to one answers file, keeping its answers"
+            " and seeded files"
+        )
     ):
         agentic_answers = (two_layers / ".copier-answers.agentic.yaml").read_text()
         lines = agentic_answers.splitlines(keepends=True)
@@ -279,12 +321,11 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         assert passes("bash", ROOT / "tests/format.test.sh", project)
     rules = project / ".claude/rules"
     with subtests.test("the Python rules load for every Python file"):
-        assert loaded_for(rules / "python-conventions.md") == ["**/*.py"]
-    # A part's rule file is in a project only when it picked the part: copier.yaml decides that, so
-    # its paths need not.
+        assert front_matter_paths(rules / "python-conventions.md") == ["**/*.py"]
+    # copier.yaml gives a part's rules only to a project with the part, so their paths need not.
     for rule in PART_RULES:
         with subtests.test(f"the part rules of {rule} load for every Python file"):
-            assert loaded_for(rules / rule) == ["**/*.py"]
+            assert front_matter_paths(rules / rule) == ["**/*.py"]
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
         assert [rule for rule, text in rules_texts if "{%" in text] == []
@@ -293,28 +334,35 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
 def check_a_copy_for_each_parts_answer(
     subtests: pytest.Subtests, out: Path, versions: Path, project: Path
 ) -> None:
-    # A copy for each answer to the parts question: no part, each part alone, and all three (the
-    # project above). Each gets the rules, hook checks and tool settings of its parts alone.
     no_part = part_copy(versions, out / "no-part", "[]")
     api = part_copy(versions, out / "api", "[api]")
     batch = part_copy(versions, out / "batch", "[batch]")
     database = part_copy(versions, out / "database", "[database]")
     with subtests.test(
-        "a new project's Gate workflow takes this template's gate_paths_ignore default, not template-agentic's empty one"
+        msg=(
+            "a new project's Gate workflow takes this template's gate_paths_ignore default, not"
+            " template-agentic's empty one"
+        )
     ):
         paths_ignore = '.on.pull_request["paths-ignore"] | length > 0'
         gate = no_part / ".github/workflows/gate.yaml"
         assert passes("uvx", "--quiet", "yq", "-e", paths_ignore, gate)
-    copies = (
+    copies: tuple[tuple[str, Path, list[str]], ...] = (
         (
-            "a copy with no part gets the Python layer alone, and its hook, with no .venv, stops a migration's module docstring",
+            (
+                "a copy with no part gets the Python layer alone, and its hook, with no .venv,"
+                " stops a migration's module docstring"
+            ),
             no_part,
             [],
         ),
         ("a copy with the API gets its rules, checks and settings alone", api, ["api"]),
         ("a copy with batch tasks gets their rules and checks alone", batch, ["batch"]),
         (
-            "a copy with a database gets its rules, checks and settings alone, and its hook lets a migration's module docstring through",
+            (
+                "a copy with a database gets its rules, checks and settings alone, and its hook"
+                " lets a migration's module docstring through"
+            ),
             database,
             ["database"],
         ),
@@ -332,7 +380,10 @@ def check_a_copy_for_each_parts_answer(
             want = "none" if "database" in parts else "deny"
             assert decision_on_a_migration_docstring(copy) == want
     with subtests.test(
-        "an update that changes the parts adds the files of the part added and deletes those of the part dropped"
+        msg=(
+            "an update that changes the parts adds the files of the part added and deletes those"
+            " of the part dropped"
+        )
     ):
         commit(api, "copy")
         copier("update", "-a", ANSWERS, "--data", "parts=[database]", cwd=api)
@@ -343,8 +394,7 @@ def check_a_copy_for_each_parts_answer(
 
 
 def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # The seeded pyproject.toml extends the template's base files, so a new project's package and
-    # test pass the whole gate, and each shared setting reaches the project through it.
+    # Each shared setting reaches the project through the seeded pyproject.toml, which extends it.
     (project / "app").mkdir()
     (project / "tests").mkdir()
     (project / "app/__init__.py").write_text("")
@@ -354,8 +404,7 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
     )
     with subtests.test("a new project passes make gate, its untyped test exempt from ANN"):
         assert make(project, "gate")
-    # A project's basedpyright skips .claude/, and the checks import the modules beside them by
-    # name.
+    # A project's basedpyright skips .claude/, and the checks import the modules beside them.
     practices = (project / ".claude/hooks/stack/practices", ROOT / "tests/practices")
     pyright = {
         "extends": f"{project}/basedpyright.base.json",
@@ -384,6 +433,13 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
         "the practice checks and their tests pass basedpyright with a project's settings"
     ):
         assert passes(*in_project, "basedpyright", "-p", pyright_settings, *practices)
+    render_test = ROOT / "tests/test_render.py"
+    with subtests.test("the render test passes ruff's rules with a project's settings"):
+        assert passes(*in_project, "ruff", "check", *settings, render_test)
+    with subtests.test("the render test passes ruff's format with a project's settings"):
+        assert passes(*in_project, "ruff", "format", "--check", *settings, render_test)
+    with subtests.test("the render test passes basedpyright with a project's settings"):
+        assert passes(*in_project, "basedpyright", "-p", pyright_settings, render_test)
 
 
 def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -403,8 +459,7 @@ def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> No
         worktree(project, out / "worktree") as checkout,
     ):
         assert_installs_hooks(project, hook, checkout, stand_ins)
-    # git submodule add makes a fresh clone of the project, with no .venv and its git data in the
-    # parent's .git.
+    # A submodule is a fresh clone, with no .venv and its git data in the parent's .git.
     parent = out / "parent"
     git(out, "init", "-q", parent)
     git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", project, "backend")
@@ -416,7 +471,10 @@ def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> No
         assert_installs_hooks(submodule, submodule_hook, submodule, stand_ins)
     with (
         subtests.test(
-            "make claude in a worktree of a submodule installs hooks that run the main checkout's .venv"
+            msg=(
+                "make claude in a worktree of a submodule installs hooks that run the main"
+                " checkout's .venv"
+            )
         ),
         worktree(submodule, out / "worktree") as checkout,
     ):
@@ -424,9 +482,7 @@ def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> No
 
 
 def check_the_python_version(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # uv sees only the Pythons it installs, and none is installed, as on a new CI runner: it
-    # downloads the newest one the project allows, whatever this machine has. The environment goes
-    # outside the project, so the checks below keep make gate's.
+    # As on a new CI runner, uv downloads the newest Python allowed, outside the project's .venv.
     with subtests.test(
         "a new project's environment runs Python 3.14, even where uv can download a newer one"
     ):
@@ -444,7 +500,10 @@ def check_a_projects_own_target(subtests: pytest.Subtests, project: Path) -> Non
     own = "own: ## Check what only this project checks.\n\t@echo own ran\n\ngate: own\n"
     append(project / "Makefile", own)
     with subtests.test(
-        "bare make lists the project's own target, then python.mk's gate, and claude from the agentic fragment"
+        msg=(
+            "bare make lists the project's own target, then python.mk's gate, and claude from the"
+            " agentic fragment"
+        )
     ):
         layers = ["Makefile own", "python.mk gate", ".claude/agentic.mk claude"]
         assert [target for target in listed_targets(project) if target in layers] == layers
@@ -458,8 +517,7 @@ def check_what_lint_check_and_typecheck_read(subtests: pytest.Subtests, project:
         assert not make(project, "lint-check")
     with subtests.test("lint-check reads a stub file"), written(app / "untyped.pyi", UNTYPED):
         assert not make(project, "lint-check")
-    # Ruff takes any module path as a banned-api key, so only a banned call shows that the key is
-    # right.
+    # ruff takes any banned-api key, so only a banned call shows that the key is right.
     with (
         subtests.test("lint-check applies the base's ban on typing.cast"),
         written(app / "cast.py", CAST),
@@ -494,8 +552,7 @@ def check_what_lint_check_and_typecheck_read(subtests: pytest.Subtests, project:
         written(app / "untyped.py", UNTYPED),
     ):
         assert make(project, "lint-check")
-    # ruff takes the Python version from pyproject.toml's requires-python, and UP040 applies from
-    # 3.12.
+    # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
     with (
         subtests.test("make lint-check checks ruff's rules for the project's Python version"),
         written(app / "alias.py", TYPE_ALIAS),
@@ -504,8 +561,7 @@ def check_what_lint_check_and_typecheck_read(subtests: pytest.Subtests, project:
 
 
 def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Path) -> None:
-    # make gate checks every Python file in the repository, not only the package: in a second
-    # top-level folder, each tool fails the file that breaks its rule.
+    # make gate checks every Python file in the repository, not only the package.
     commons = project / "commons"
     commons.mkdir()
     with (
@@ -544,9 +600,7 @@ def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Pa
 
 
 def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # make gate checks an Alembic revision against the SQLAlchemy and Alembic the project installs.
-    # The revision is as Alembic writes it once ruff has fixed it, and its sa.Double() is
-    # Double[Unknown].
+    # The revision is as Alembic writes it, once ruff fixes it; its sa.Double() is Double[Unknown].
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(project / name, out)
     run("uv", "add", "--quiet", "sqlalchemy", "alembic", cwd=project)
@@ -565,10 +619,6 @@ def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Pat
 
 
 def check_duplication(subtests: pytest.Subtests, project: Path) -> None:
-    # make gate fails a block of 10 lines or more written twice, and only that: every other check
-    # passes the same file once its copy sits between the ignore markers. The two returns differ,
-    # so each copy ends inside its return line: jscpd at times counts the blank lines after a copy
-    # too.
     copies = twice(10)
     reason = "the totals change apart. Tried calling total_a, but its fees differ."
     marked = (
@@ -632,9 +682,7 @@ def check_duplication(subtests: pytest.Subtests, project: Path) -> None:
 
 
 def check_a_project_without_tests(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # A project may have no tests/: make gate skips pytest, with the seeded pyproject.toml
-    # unchanged. An empty tests/ fails it; the passing run before it shows that pytest is what
-    # fails it.
+    # The passing run without tests/ shows that pytest is what fails an empty tests/.
     tests = project / "tests"
     tests.rename(out / "tests")
     with subtests.test("a project with no tests/ passes make gate, which says it skipped pytest"):
@@ -651,8 +699,7 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
     git(project, "add", "-A")
     with subtests.test("pre-commit passes on a new project"):
         assert passes("uv", "run", "pre-commit", "run", "--all-files", cwd=project)
-    # Each check stages its file, as a commit would: gitleaks reads only what is staged. Each
-    # template hook passes a clean file first: a hook id that names no hook fails too.
+    # Each hook passes a clean file first, since a hook id that names no hook fails too.
     base = ("--config", "pre-commit.base.yaml")
     with (
         subtests.test("pre-commit's ruff passes a typed file"),
@@ -678,6 +725,7 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
     token = f"ghp_{secrets.token_hex(18)}"
     key = base64.encodebytes(secrets.token_bytes(900)).decode()
     private_key = f"-----BEGIN RSA PRIVATE KEY-----\n{key}-----END RSA PRIVATE KEY-----\n"
+    # Each file is staged, as a commit stages it: gitleaks reads only what is staged.
     with (
         subtests.test("pre-commit's gitleaks passes a file with no secret"),
         staged(project, "app/typed.py", TYPED),
@@ -693,8 +741,7 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
         staged(project, "deploy.pem", private_key),
     ):
         assert not pre_commit(project, "deploy.pem", *base, "gitleaks")
-    # The skipped-check rule puts a skip's reason in these places, so gitleaks must still skip
-    # there.
+    # The skipped-check rule puts a reason in these places, so gitleaks must still skip there.
     with (
         subtests.test(
             "pre-commit's gitleaks skips a line that holds gitleaks:allow and its reason"
@@ -709,8 +756,7 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
     ):
         assert pre_commit(project, "app/fixture.py", *base, "gitleaks")
 
-    # A commit runs every hook in .pre-commit-config.yaml: the template's, through template-hooks,
-    # then the project's own, which go after it.
+    # A commit runs the template's hooks, through template-hooks, then the project's own after it.
     append(project / ".pre-commit-config.yaml", OWN_HOOK)
     with (
         subtests.test("a commit's hooks pass a file that none of them rejects"),
@@ -732,9 +778,7 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
 def check_an_update_of_the_template_hooks(
     subtests: pytest.Subtests, out: Path, versions: Path
 ) -> None:
-    # Copier updates .pre-commit-config.yaml, so a service made while every template hook sat there
-    # moves them to pre-commit.base.yaml on its next update. releases holds three releases of the
-    # Python layer: v1 with that layout, v2 the current tree, v3 a change to a template hook.
+    # v1 keeps every template hook in .pre-commit-config.yaml, v2 is this tree, v3 changes a hook.
     releases = out / "releases"
     releases.mkdir()
     hook_files = ("template/.pre-commit-config.yaml", "template/pre-commit.base.yaml")
@@ -773,11 +817,10 @@ def check_an_update_of_the_template_hooks(
 
 
 def check_what_git_ignores(subtests: pytest.Subtests, project: Path) -> None:
-    # The seeded .gitignore keeps secrets and the gate's output out of git; the gate above left
-    # both.
+    # The gate runs above left .coverage and app/__pycache__/, which git must ignore.
+    check_ignore = ("git", "-C", project, "check-ignore", "-q")
     with subtests.test("git ignores .env files and what the gate leaves"):
         ignored = (".env", ".env.local", ".coverage", "app/__pycache__/core.pyc")
-        check_ignore = ("git", "-C", project, "check-ignore", "-q")
         assert [path for path in ignored if not passes(*check_ignore, path)] == []
     with subtests.test("git still tracks .env.example"):
         assert not passes(*check_ignore, ".env.example")
@@ -790,8 +833,6 @@ def check_what_git_ignores(subtests: pytest.Subtests, project: Path) -> None:
 
 
 def check_a_first_copy_into_a_project(subtests: pytest.Subtests, out: Path, versions: Path) -> None:
-    # A first copy into a project that has its own Makefile, pyproject.toml and .gitignore keeps
-    # them.
     existing = out / "existing"
     existing.mkdir()
     own = {
@@ -811,7 +852,10 @@ def check_a_first_copy_into_a_project(subtests: pytest.Subtests, out: Path, vers
 
 def check_the_agentic_version(subtests: pytest.Subtests) -> None:
     with subtests.test(
-        "make takes the agentic version from the answers or its command line, never from a session's environment"
+        msg=(
+            "make takes the agentic version from the answers or its command line, never from a"
+            " session's environment"
+        )
     ):
         stale = {**os.environ, "AGENTIC_SRC": "stale", "AGENTIC_REF": "stale"}
         printing = "agentic-version: ; @echo $(AGENTIC_SRC) $(AGENTIC_REF)\n"
@@ -821,24 +865,21 @@ def check_the_agentic_version(subtests: pytest.Subtests) -> None:
 
 
 def check_the_harness_against_a_render(subtests: pytest.Subtests, out: Path, agentic: Path) -> None:
-    # A fresh render of this repository's own answers must reproduce every file template-agentic
-    # owns here; the files it seeds once (_skip_if_exists) and the answers file are the project's.
-    # Every answer the file records goes in, so a question a release adds renders as answered, not
-    # default.
+    # Every recorded answer goes in, so a question a release adds renders as answered.
     recorded = (ROOT / ".copier-answers.agentic.yaml").read_text().splitlines(keepends=True)
     answers = out / "self-answers.yaml"
     answers.write_text("".join(line for line in recorded if not line.startswith("_")))
     render = out / "self"
     copier("copy", "--vcs-ref", "HEAD", "--data-file", answers, agentic, render)
     with subtests.test("this repository's harness matches a render of its agentic answers"):
+        # template-agentic seeds these once (_skip_if_exists), so they are the project's.
         seeded = {Path(".claude/memory/MEMORY.md"), Path("renovate.json")}
         owned = files(render, ".copier-answers.agentic.yaml") - seeded
         assert sorted(path for path in owned if not same_bytes(render / path, ROOT / path)) == []
 
 
 def check_no_product_name(subtests: pytest.Subtests) -> None:
-    # The product names the template was extracted from; bracketed so this line never matches
-    # itself.
+    # The products the template came from, bracketed so that this line never matches itself.
     names = re.compile(r"fire[b]rain|monar[d]it|aer[i]s|truela[y]er|cloudwa[t]ch", re.IGNORECASE)
     with subtests.test("no product name in the template"):
         assert [path for path, text in text_files(ROOT) if names.search(text)] == []
@@ -850,8 +891,7 @@ def run(
     env: dict[str, str] | None = None,
     stdin: str | None = None,
 ) -> str:
-    # A step or a command that must pass: its stdout comes back, and its stderr goes to pytest,
-    # which shows it beside the check that failed.
+    # Its stderr goes to pytest, which shows it beside the check that failed.
     return subprocess.run(
         command, cwd=cwd, env=env, input=stdin, stdout=subprocess.PIPE, text=True, check=True
     ).stdout
@@ -930,8 +970,6 @@ def worktree(repository: Path, checkout: Path) -> Generator[Path]:
 
 
 def files(root: Path, *excluded: str) -> set[Path]:
-    # Each file under root, relative to it, unless its name or a folder's above it matches an
-    # excluded pattern.
     found = (path.relative_to(root) for path in root.rglob("*") if not path.is_dir())
     return {
         path
@@ -941,7 +979,6 @@ def files(root: Path, *excluded: str) -> set[Path]:
 
 
 def differences(left: Path, right: Path, *excluded: str) -> list[Path]:
-    # The files only one tree holds or that the two hold with other bytes, as diff -rq lists them.
     left_files, right_files = files(left, *excluded), files(right, *excluded)
     both = left_files & right_files
     differing = {path for path in both if not same_bytes(left / path, right / path)}
@@ -953,23 +990,22 @@ def same_bytes(left: Path, right: Path) -> bool:
 
 
 def text_files(root: Path) -> Iterator[tuple[Path, str]]:
-    # Each file outside .git that holds no NUL byte, which grep -rI reads as text, with its text.
     for path in files(root, ".git"):
         data = (root / path).read_bytes()
+        # A NUL byte marks a binary file, which grep -I, and so each text check, skips.
         if b"\0" not in data:
             yield path, data.decode(errors="replace")
 
 
 def type_and_help(copier_yaml: Path) -> list[str]:
-    # gate_paths_ignore's lines, from its name to its help.
     lines = copier_yaml.read_text().splitlines()
     start = lines.index("gate_paths_ignore:")
     end = next(at for at in range(start, len(lines)) if lines[at].startswith("  help:"))
     return lines[start : end + 1]
 
 
-def stack(project: Path) -> dict[str, Any]:
-    return json.loads((project / ".claude/hooks/stack/stack.json").read_text())
+def stack(project: Path) -> Stack:
+    return cast(Stack, json.loads((project / ".claude/hooks/stack/stack.json").read_text()))
 
 
 def stack_parts(project: Path) -> list[str]:
@@ -980,22 +1016,19 @@ def rule_folders(project: Path) -> list[str]:
     return sorted(path.name for path in (project / ".claude/rules").rglob("*") if path.is_dir())
 
 
-def loaded_for(rule: Path) -> list[str]:
-    # The paths in the rule's front matter.
+def front_matter_paths(rule: Path) -> list[str]:
     lines = rule.read_text().splitlines()
     front_matter = lines[1 : lines.index("---", 1)]
     return [match[1] for line in front_matter if (match := re.fullmatch(r'  - "(.*)"', line))]
 
 
 def part_copy(versions: Path, project: Path, parts: str) -> Path:
-    # The newest release, copied with this parts answer into a git repository.
     copier("copy", *AGENTIC_ANSWERS, *PYTHON_ANSWERS, "--data", f"parts={parts}", versions, project)
     git(project, "init", "-q")
     return project
 
 
 def assert_has_parts(project: Path, parts: list[str]) -> None:
-    # Its rule folders, stack.json, services rule and tool settings are those of these parts alone.
     assert rule_folders(project) == stack_parts(project) == parts
     services = "api" in parts or "batch" in parts
     assert (project / ".claude/rules/services.md").is_file() == services
@@ -1005,12 +1038,11 @@ def assert_has_parts(project: Path, parts: list[str]) -> None:
 
 
 def tool_settings(project: Path) -> list[str]:
-    # The settings a part adds: FAST to ruff from the API, and from the database, a basedpyright
-    # environment for the revisions and a jscpd ignore. basedpyright's settings are JSON with
-    # comments, each on a line of its own.
+    # basedpyright's settings are JSON with comments, each on a line of its own.
     pyright_lines = (project / "basedpyright.base.json").read_text().splitlines(keepends=True)
-    pyright = json.loads("".join(line for line in pyright_lines if not re.match(" *//", line)))
-    jscpd = json.loads((project / ".jscpd.json").read_text())
+    pyright_json = "".join(line for line in pyright_lines if not re.match(" *//", line))
+    pyright = cast(dict[str, object], json.loads(pyright_json))
+    jscpd = cast(Jscpd, json.loads((project / ".jscpd.json").read_text()))
     added = {
         "FAST": '"FAST"' in (project / "ruff.base.toml").read_text(),
         "revisions": "executionEnvironments" in pyright,
@@ -1021,7 +1053,7 @@ def tool_settings(project: Path) -> list[str]:
 
 def rules_it_names_but_lacks(project: Path) -> list[str]:
     rule_path = re.compile(r"\.claude/rules/[A-Za-z0-9_/-]+\.md")
-    named = {rule for _, text in text_files(project) for rule in rule_path.findall(text)}
+    named = {rule.group() for _, text in text_files(project) for rule in rule_path.finditer(text)}
     return sorted(rule for rule in named if not (project / rule).is_file())
 
 
@@ -1031,8 +1063,7 @@ def files_with_jinja(project: Path) -> list[Path]:
 
 
 def decision_on_a_migration_docstring(project: Path) -> str:
-    # What the practices hook answers to a write of a migration with a module docstring.
-    settings = json.loads((project / ".claude/settings.json").read_text())
+    settings = cast(Settings, json.loads((project / ".claude/settings.json").read_text()))
     hooks = (hook for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
     (guard,) = (hook["command"] for hook in hooks if "practices/guard.sh" in hook["command"])
     write = {
@@ -1051,11 +1082,11 @@ def decision_on_a_migration_docstring(project: Path) -> str:
     ).stdout
     if not answer.strip():
         return "none"
-    return json.loads(answer).get("hookSpecificOutput", {}).get("permissionDecision", "none")
+    decision = cast(HookAnswer, json.loads(answer)).get("hookSpecificOutput", Decision())
+    return decision.get("permissionDecision", "none")
 
 
 def assert_installs_hooks(main: Path, hook: Path, checkout: Path, stand_ins: Path) -> None:
-    # make claude in the checkout installs the missing hook, which runs the main checkout's .venv.
     hook.unlink(missing_ok=True)
     with_stand_ins = {**os.environ, "PATH": f"{stand_ins}:{os.environ['PATH']}"}
     assert passes("make", "-s", "-C", checkout, "claude", env=with_stand_ins)
@@ -1063,7 +1094,6 @@ def assert_installs_hooks(main: Path, hook: Path, checkout: Path, stand_ins: Pat
 
 
 def listed_targets(project: Path) -> list[str]:
-    # Each target bare make lists, after the file it is listed under.
     listed: list[str] = []
     file = ""
     for line in run("make", "-s", "-C", project).splitlines():
@@ -1075,26 +1105,25 @@ def listed_targets(project: Path) -> list[str]:
 
 
 def block(name: str, lines: int, returned: str) -> str:
-    # A block of this many lines, from the def to the return.
     adds = ("amount", "tax", "fee", "tip")[: lines - 6]
-    return (
-        f"def {name}(orders: list[dict[str, int]]) -> dict[int, int]:\n"
-        "    totals: dict[int, int] = {}\n"
-        "    for order in orders:\n"
-        '        key = order["customer"]\n'
-        "        totals.setdefault(key, 0)\n"
-        + "".join(f'        totals[key] += order["{add}"]\n' for add in adds)
-        + f"    return {returned}\n"
-    )
+    code = [
+        f"def {name}(orders: list[dict[str, int]]) -> dict[int, int]:",
+        "    totals: dict[int, int] = {}",
+        "    for order in orders:",
+        '        key = order["customer"]',
+        "        totals.setdefault(key, 0)",
+        *(f'        totals[key] += order["{add}"]' for add in adds),
+        f"    return {returned}",
+    ]
+    return "".join(f"{line}\n" for line in code)
 
 
 def twice(lines: int) -> str:
-    # The block written twice in one file.
+    # The returns differ, so jscpd's copy ends in its return line, not in the blank lines after.
     return block("total_a", lines, "totals") + "\n\n" + block("total_b", lines, "dict(totals)")
 
 
 def unpack(repository: Path, ref: str, folder: Path, *paths: str) -> None:
-    # The files of the ref, or only these paths of it, written into the folder.
     archive = subprocess.run(
         ["git", "-C", repository, "archive", ref, *paths], stdout=subprocess.PIPE, check=True
     ).stdout
@@ -1103,8 +1132,7 @@ def unpack(repository: Path, ref: str, folder: Path, *paths: str) -> None:
 
 
 def update_without_conflict(service: Path, release: str) -> None:
-    # Commits the service as it is, since Copier updates only a clean tree, then updates it to the
-    # release.
+    # Copier updates only a clean tree.
     commit(service, f"before {release}")
     copier("update", "-a", ANSWERS, "--vcs-ref", release, cwd=service)
     conflict = re.compile(r"^<<<<<<< ", re.M)

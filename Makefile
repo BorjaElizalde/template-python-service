@@ -9,10 +9,7 @@ export AGENTIC_REF := $(call answer,_commit)
 include .claude/agentic.mk
 
 .PHONY: gate release-tag
-# pytest 9 is the first with built-in subtests, and uvx otherwise reuses any pytest it has cached.
-# -B and no:cacheprovider keep bytecode and pytest's cache out of this tree, which the test copies
-# as the release. Not PYTHONDONTWRITEBYTECODE: a project's gate would inherit it, and a check reads
-# the app/__pycache__/ that gate writes. --tb=short shows a failed check's line, not its section.
+# Subtests need pytest 9. -B, since PYTHONDONTWRITEBYTECODE would reach each project's gate too.
 gate: ## Test this template.
 	@uvx --quiet --from 'pytest>=9' python -B -m pytest -p no:cacheprovider -v --tb=short tests/test_render.py
 
