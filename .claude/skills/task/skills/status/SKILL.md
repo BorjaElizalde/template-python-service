@@ -13,13 +13,16 @@ allowed-tools: Bash(bash:*)
    - a design task idle with a question in its last message: the question is the owner's, who
      answers it in its tmux window, `#<n>`. Never answer it for the owner, and never send the
      session back to work past it. 💬
-   - idle, PR open and checks passed: review the PR; the owner merges it. 🟢
+   - idle, PR draft, and its last message says that the draft waits for the owner's word: the
+     owner gives it in its tmux window, `#<n>`, or to you. Pass on with SendMessage what the
+     owner tells you, as the owner's, and never send the session back to work without it. 💬
+   - idle or busy, PR open and checks passed: review the PR; the owner merges it. 🟢
    - checks failed: send the session back to work with SendMessage, saying what failed.
-   - idle, PR open, gate not run, and every file the PR changes (`gh pr diff <n> --name-only`) is
-     on the `Gate` workflow's `paths-ignore` list: no gate runs on this PR. Review it; the owner
-     merges it. 🟢
-   - idle, PR open and gate not run: send the session back with SendMessage to mark the PR draft,
-     then ready, which starts the gate on its head.
+   - idle or busy, PR open, gate not run, and every file the PR changes
+     (`gh pr diff <n> --name-only`) is on the `Gate` workflow's `paths-ignore` list: no gate runs
+     on this PR. Review it; the owner merges it. 🟢
+   - idle or busy, PR open and gate not run: send the session back with SendMessage to mark the PR
+     draft, then ready, which starts the gate on its head.
    - idle, PR draft: its review steps have not ended, and it marks the PR ready when they do.
      Send the session back to them with SendMessage.
    - idle, no PR: its last message holds a result to close the issue on, a blocker, or a

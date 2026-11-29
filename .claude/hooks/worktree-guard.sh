@@ -13,20 +13,17 @@ set -u
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")/.." && pwd)/agentic.conf"
 
-FILE_PATH="$(jq -r '.tool_input.file_path // empty' 2>/dev/null || true)"
-[ -n "$FILE_PATH" ] || exit 0
+FILE_PATH="$(jq -r '.tool_input.file_path')"
 
 # Nearest existing ancestor dir (handles new files in not-yet-created subdirs).
 d="$(dirname "$FILE_PATH")"
-while [ -n "$d" ] && [ "$d" != "/" ] && [ ! -d "$d" ]; do d="$(dirname "$d")"; done
-[ -d "$d" ] || exit 0
+until [ -d "$d" ]; do d="$(dirname "$d")"; done
 
 git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 git -C "$d" check-ignore -q -- "$FILE_PATH" 2>/dev/null && exit 0
 
-GD="$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null || true)"
-CD="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-[ -n "$GD" ] && [ -n "$CD" ] || exit 0
+GD="$(git -C "$d" rev-parse --absolute-git-dir)"
+CD="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir)"
 if [ "$GD" = "$CD" ]; then
   BRANCH="$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   echo "Blocked: refusing to edit '$FILE_PATH' in the main checkout (branch '$BRANCH'). Feature work belongs in a linked worktree — start the task with /task:start and edit under $WORKTREE_ROOT/ (.claude/rules/)." >&2
