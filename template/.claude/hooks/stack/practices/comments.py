@@ -1,13 +1,11 @@
 # From the python-service template: change the template, not this copy.
-# REMIND: every new prose comment, with one more line when it reads like history.
 import re
 from collections.abc import Iterator
 
 from practice import DURABILITY, Edit, Finding, and_more, short
 from source import PythonFile, line_comment, plain_comment
 
-# Words that tell what changed rather than what holds. Version-bound only where the word alone has
-# ordinary uses ("since the lock is held", "a dropped connection").
+# Version-bound only where the word alone has ordinary uses ("since the lock is held").
 HISTORY = re.compile(
     r"\b(no longer|anymore|used to)\b"
     r"|\b(since|as of)\s+v?\d+\.\d+"

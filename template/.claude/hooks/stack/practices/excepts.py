@@ -1,5 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# REMIND: a new except outside tests/. Whether its reason holds is the reader's call.
 import ast
 from collections.abc import Iterator
 
@@ -7,6 +6,7 @@ from practice import Edit, Finding, short
 from source import PythonFile, added_code
 
 
+# Whether an except's reason holds is the reader's call, so a new one gets a reminder.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     if edit.rel.startswith("tests/"):
         return

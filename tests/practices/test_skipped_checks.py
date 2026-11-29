@@ -429,7 +429,7 @@ A_TEST = "def test_x():\n    pass"
             id="Write keeping an old bare noqa",
         ),
         pytest.param(SILENT, edit("app/case.md", "x", "x  # noqa"), id="not a .py file"),
-        # The parser reads the call or the comment whole, where a line alone misled the jq checks.
+        # The parser reads each call and each comment whole, whatever lines it spans.
         pytest.param(
             SILENT,
             edit(
@@ -474,7 +474,7 @@ def test_answer(want: str, change: Edit) -> None:
             edit(APP, "x = 1", "x = 1  # noqa"),
             id="the stop spells out the form",
         ),
-        # The form holds a placeholder for the code, so it never reads as advice to change the code skipped.
+        # A placeholder for the code, so the form never reads as advice to change the code skipped.
         pytest.param(
             "Write it in this form: # pyright: ignore[<rule name>] <reason>",
             edit(APP, "a = f()", "a = f()  # pyright: ignore[reportOptionalMemberAccess]"),

@@ -1,7 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# STOP: a skipped check, a suppression such as a noqa comment, without its rule code, or without a
-# reason in the form the rules give. The hook checks the form; review judges whether the reason
-# holds. Each form below puts the reason where its tool still reads the directive.
 import ast
 import re
 from collections.abc import Iterator
@@ -21,6 +18,7 @@ SKIP_FORM = (
 FILTER_FORM = "<the line that sets the filter>  # <reason>"
 
 
+# Each form puts the reason where its tool still reads the directive; review judges the reason.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     unreasoned = sorted([*comment_skips(edit, file), *code_skips(edit, file)])
     if not unreasoned:
@@ -52,14 +50,12 @@ def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
 
 
 def comment_form(comment: str, above: str, *, stands_alone: bool) -> str | None:
-    # The form to show for a skip in the comment that lacks its code or reason, or that its tool
-    # does not read; None for a comment that skips nothing, or a skip in the form.
+    # The form a stop shows for a skip that lacks its code or reason; None when nothing lacks.
     def found(directive: str) -> bool:
         return re.search(directive, comment, re.IGNORECASE) is not None
 
     def given(directive: str) -> bool:
-        # The comment holds the directive, and the text after it or the comment lines above hold
-        # the reason.
+        # The comment holds the directive, and the text after it or the lines above the reason.
         match = re.search(directive + "(?P<reason>.*)$", comment, re.IGNORECASE)
         return match is not None and (reason_form(match["reason"]) or reason_form(above))
 
@@ -104,9 +100,7 @@ def comment_form(comment: str, above: str, *, stands_alone: bool) -> str | None:
 
 
 def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
-    # A pytest skip or warning filter is judged when the edit adds one of its lines, so a call that
-    # ruff format split over several lines is read whole. Its reason is the reason it gives in the
-    # call, if any, with the comments on its lines, or the comment lines directly above it.
+    # Judged when the edit adds any of its lines, so a call that ruff format split is read whole.
     for node, why, form in pytest_skips(file.tree):
         lines = range(node.lineno - 1, node.end_lineno or node.lineno)
         if edit.added.isdisjoint(lines):
@@ -118,8 +112,7 @@ def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
 
 
 def pytest_skips(tree: ast.Module) -> Iterator[tuple[ast.expr, str | None, str]]:
-    # Each pytest skip and each warning filter other than a single error filter, with the reason
-    # the call gives ("" where it needs none, None where it gives none) and the form a stop shows.
+    # Each with the reason its call gives: "" where it needs none, None where it gives none.
     called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -143,9 +136,7 @@ def pytest_skips(tree: ast.Module) -> Iterator[tuple[ast.expr, str | None, str]]
 
 
 def lets_warnings_pass(call: ast.Call) -> bool:
-    # A warning filter set in Python, a pytest mark or a conftest's
-    # config.addinivalue_line("filterwarnings", ...), other than a single error filter, which makes
-    # the tests stricter.
+    # A single error filter makes the tests stricter; any other filter can let a warning pass.
     if dotted(call.func) == "pytest.mark.filterwarnings":
         filters = call.args
     elif (

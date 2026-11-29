@@ -1,9 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# STOP: an edit that switches a check off in a project's config without a reason in the form the
-# rules give. pre-commit.base.yaml is checked like .pre-commit-config.yaml, as the place a project
-# switches a template hook off; a changed entry that runs pre-commit, such as template-hooks, can
-# switch them off too. CI workflows are not checked here: the owner reviews CI changes in the PR,
-# which only the owner merges.
 import re
 from collections.abc import Iterator
 
@@ -12,12 +7,22 @@ from practice import Change, Edit, Finding, reason_form, reason_steps, short
 from source import comments_above, text_comments
 
 CHECKERS = re.compile("ruff|basedpyright|bandit|pytest|jscpd")
+# pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
+PRE_COMMIT_FILES = re.compile(r"(^|/)(\.pre-commit-config|pre-commit\.base)\.yaml$")
+HOOK_FILTER = re.compile(r"\s*(exclude|files):", re.IGNORECASE)
+HOOK_SKIP = re.compile(
+    r"stages:.*manual|--exit-zero|--skip|--ignore|[\s\[\"]-s[\s\",\]]", re.IGNORECASE
+)
+# A line that runs pre-commit, as template-hooks does, runs the template's hooks.
+HOOK_RUN = re.compile(r"^\s*-\s*(id|repo):|pre-commit\s+run", re.IGNORECASE)
+RECIPE_THAT_PASSES_ON_FAILURE = re.compile(r"^\t-|\|\|\s*true|--exit-zero")
 
 
 def check(edit: Edit) -> Iterator[Finding]:
+    # No rule reads a CI workflow: the owner, who alone merges a PR, reviews each CI change in it.
     if re.search(r"(^|/)pyproject\.toml$", edit.rel):
         changes = pyproject.changes(edit)
-    elif re.search(r"(^|/)(\.pre-commit-config|pre-commit\.base)\.yaml$", edit.rel):
+    elif PRE_COMMIT_FILES.search(edit.rel):
         changes = precommit_changes(edit, removed(edit))
     elif re.search(r"(^|/)Makefile$", edit.rel):
         changes = makefile_changes(edit, removed(edit))
@@ -40,8 +45,7 @@ def check(edit: Edit) -> Iterator[Finding]:
 
 
 def removed(edit: Edit) -> list[str]:
-    # A file with a conflict marker reads as empty, as a file that does not parse, so a session can
-    # resolve a merge conflict one edit at a time: no rule finds a removed line in it.
+    # A conflict-marked file reads as empty, so a session can resolve it one edit at a time.
     conflicted = any(line.startswith("<<<<<<< ") for line in edit.old)
     return [] if conflicted else edit.removed
 
@@ -58,37 +62,24 @@ def reasoned(change: Change, edit: Edit, comments: dict[int, str]) -> bool:
 def precommit_changes(edit: Edit, removed: list[str]) -> Iterator[Change]:
     for at in sorted(edit.added):
         line = edit.new[at]
-        narrows = re.match(r"\s*(exclude|files):", line, re.IGNORECASE) and narrows_old_checks(
-            edit, at
-        )
-        skips = re.search(
-            r"stages:.*manual|--exit-zero|--skip|--ignore|[\s\[\"]-s[\s\",\]]", line, re.IGNORECASE
-        )
-        if narrows or skips:
+        if (HOOK_FILTER.match(line) and narrows_old_checks(edit, at)) or HOOK_SKIP.search(line):
             yield Change(f"added `{short(line)}`", (at,))
     for line in removed:
-        if re.search(r"^\s*-\s*(id|repo):|pre-commit\s+run", line, re.IGNORECASE):
+        if HOOK_RUN.search(line):
             yield Change(f"removed `{short(line)}`", ())
 
 
 def narrows_old_checks(edit: Edit, at: int) -> bool:
-    # A new exclude or files line narrows checks that were there before the edit: it is top-level,
-    # so it narrows every hook, or it sits in a hook whose `- id:` line the edit did not add.
-    hook = next(
-        (
-            line_at
-            for line_at in range(at - 1, -1, -1)
-            if re.match(r"\s*-\s*id:", edit.new[line_at])
-        ),
-        None,
-    )
+    # A top-level line narrows every hook; one in a hook narrows it unless the edit adds the hook.
+    above = range(at - 1, -1, -1)
+    hook = next((line_at for line_at in above if re.match(r"\s*-\s*id:", edit.new[line_at])), None)
     return re.match(r"\S", edit.new[at]) is not None or hook is None or hook not in edit.added
 
 
 def makefile_changes(edit: Edit, removed: list[str]) -> Iterator[Change]:
     added = [edit.new[at] for at in sorted(edit.added)]
     for at in sorted(edit.added):
-        if re.search(r"^\t-|\|\|\s*true|--exit-zero", edit.new[at]):
+        if RECIPE_THAT_PASSES_ON_FAILURE.search(edit.new[at]):
             yield Change(f"added `{short(edit.new[at])}`", (at,))
     gate = next((line for line in added if line.startswith("gate:")), "").split(" ")
     for line in removed:

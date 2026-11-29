@@ -1,6 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# STOP on a module docstring anywhere but in a migration, whose docstring Alembic shows as the
-# revision message. REMIND on every other new docstring, with the bar of its reader.
 import ast
 import re
 from collections.abc import Iterator
@@ -53,9 +51,7 @@ def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
 
 
 def docstrings(tree: ast.Module) -> list[tuple[ast.Expr, bool]]:
-    # Python makes a str literal a docstring when it is the first statement of the module or of a
-    # def or class body; b- and f-strings never are. Each comes with whether it is the module's, in
-    # the order of the file.
+    # A body's first statement is its docstring when it is a str, never a b- or f-string.
     bodies = [node for node in ast.walk(tree) if isinstance(node, BODIES) and node.body]
     found = [
         (node.body[0], isinstance(node, ast.Module))

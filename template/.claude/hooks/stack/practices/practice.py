@@ -9,8 +9,7 @@ class Edit:
     rel: str
     old: list[str]
     new: list[str]
-    # The index in new of each line the edit adds: a set difference on trimmed lines, not a diff, so
-    # a line that only moves or changes indentation is never judged again.
+    # A set difference on trimmed lines, so a line that only moves or changes indent is not added.
     added: frozenset[int]
     removed: list[str]
 
@@ -27,11 +26,10 @@ class Finding:
     text: str
 
 
-# A config change that needs a reason, and the lines the edit adds to it, on or above one of which
-# the reason goes; none for a removed entry, whose reason goes in any comment the edit adds.
 @dataclass(frozen=True)
 class Change:
     text: str
+    # The added lines its reason may sit on or above; none for a removed entry, reasoned anywhere.
     lines: tuple[int, ...]
 
 

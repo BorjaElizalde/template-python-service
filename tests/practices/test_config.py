@@ -395,7 +395,7 @@ INCLUDES = conflict('include = ["app"]', 'include = ["app", "tests"]')
             edit(PY, 'addopts = "-v"', 'addopts = ["-v", "-W", "error"]', BASE),
             id="error filter in addopts, as list items",
         ),
-        # pyproject.toml: a select in a ruff config that extends another replaces that config's rule list.
+        # pyproject.toml: in a ruff config that extends another, select replaces the base's rules.
         pytest.param(
             STOP,
             edit(PY, 'extend-select = ["B"]', 'extend-select = ["B"]\nselect = ["F"]', EXT),
@@ -478,7 +478,7 @@ INCLUDES = conflict('include = ["app"]', 'include = ["app", "tests"]')
             ),
             id="ruff extend kept as its section grows",
         ),
-        # pyproject.toml: tomllib reads each value whole, where a line alone misled the jq checks.
+        # pyproject.toml: tomllib reads each value whole, whatever lines it spans.
         pytest.param(
             SILENT,
             edit(PY, '    "-v",', '    "-v",\n    "-W",\n    "error",', ADDOPTS_LIST),
@@ -739,3 +739,8 @@ def test_a_config_stop_sends_the_agent_to_the_docs_first() -> None:
 
 def test_the_select_stop_names_extend_select() -> None:
     assert "extend-select adds to it" in says(edit(PY, EXT, f'{EXT}select = ["F"]\n'))
+
+
+def test_a_pyproject_with_crlf_line_endings_stops_as_with_lf() -> None:
+    file = '[project]\r\nname = "app"\r\n\r\n[tool.coverage.run]\r\nomit = ["tests/*"]\r\n'
+    assert answer(edit(PY, 'omit = ["tests/*"]', 'omit = ["tests/*", "app/x.py"]', file)) == STOP

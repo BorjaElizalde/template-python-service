@@ -1,6 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# REMIND: a new log call. Where a log belongs is judgment no linter makes, so the question comes at
-# the moment one is written.
 import ast
 from collections.abc import Iterator
 
@@ -11,6 +9,7 @@ LEVELS = ("debug", "info", "warning", "error", "exception", "critical")
 METHODS = frozenset([*LEVELS, *(f"a{level}" for level in LEVELS)])
 
 
+# Where a log belongs is judgment no linter makes, so the question comes when one is written.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     if edit.rel.startswith("tests/"):
         return

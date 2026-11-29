@@ -1,5 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# REMIND: a new test, with the three steps every test takes.
 import ast
 import re
 from collections.abc import Iterator

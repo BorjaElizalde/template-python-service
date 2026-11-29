@@ -121,8 +121,7 @@ expect "every script parses" bash -c "for f in \$(find '$D' -name '*.sh'); do ba
 expect "shellcheck passes this template's scripts and the tests'" bash -c "cd '$ROOT' &&
   find template tests -name '*.sh' -exec uvx --quiet --from shellcheck-py shellcheck -f gcc {} +"
 expect "a project gets no test suite" bash -c "[ -z \"\$(find '$D' -name '*.test.sh')\" ]"
-# 3.11 is the oldest Python practices.sh allows. Neither Python nor pytest writes a cache, so the
-# run leaves no file in the template.
+# On the oldest Python practices.sh allows, and with no cache, which would land in the template.
 expect "practice checks suite" env PYTHONDONTWRITEBYTECODE=1 \
   uvx --quiet --python 3.11 pytest -q -p no:cacheprovider "$ROOT/tests/practices"
 expect "format hook suite" bash "$ROOT/tests/format.test.sh" "$D"
@@ -180,10 +179,7 @@ has_services_rule() {  # has_services_rule <project> [<part>...]: services.md is
   [ -f "$1/.claude/rules/services.md" ] && got=yes
   [ "$got" = "$want" ] || { echo "FAIL services.md is there: $got; want: $want"; return 1; }
 }
-# stops_migration_docstring <project> [<part>...]: the project's Edit and Write hook, run as Claude
-# Code runs it, stops a Write of a module docstring in database/versions/ exactly when the project
-# has no database. The copy has no .venv, as a new clone has none.
-stops_migration_docstring() {
+stops_migration_docstring() {  # stops_migration_docstring <project> [<part>...]: its hook stops one exactly without database
   local hook want=deny got
   [[ " ${*:2} " == *" database "* ]] && want=none
   hook="$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("practices/guard.sh"))' "$1/.claude/settings.json")"
@@ -196,7 +192,7 @@ part_copy_holds() {  # part_copy_holds <project> [<part>...]
   has_parts "$@" && has_services_rule "$@" && names_only_rules_it_has "$1" && no_jinja_in "$1" &&
     has_settings_of "$@" && stops_migration_docstring "$@"
 }
-expect "a copy with no part gets the Python layer alone, and its hook stops a migration's module docstring" \
+expect "a copy with no part gets the Python layer alone, and its hook, with no .venv, stops a migration's module docstring" \
   part_copy_holds "$NONE"
 expect "a copy with the API gets its rules, checks and settings alone" part_copy_holds "$API" api
 expect "a copy with batch tasks gets their rules and checks alone" part_copy_holds "$BATCH" batch

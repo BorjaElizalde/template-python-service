@@ -25,8 +25,7 @@ def findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
 
 
 def python_findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
-    # A file the edit leaves that does not parse gets no finding; one that did not parse before
-    # the edit reads as empty, so only the lines the edit adds are judged.
+    # A file that does not parse after the edit gets no finding; before it, it reads as empty.
     new = parse_python(edit.new)
     if new is None:
         return

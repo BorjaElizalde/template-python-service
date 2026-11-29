@@ -1,6 +1,4 @@
 # From the python-service template: change the template, not this copy.
-# The settings in pyproject.toml that switch a check off: an edit that adds one, or that removes one
-# that keeps a check on, is a config change that needs a reason.
 import re
 import shlex
 import tomllib
@@ -184,8 +182,7 @@ def settings(lines: list[str]) -> dict[Key, Setting] | None:
 
 
 def statements(lines: list[str]) -> Iterator[tuple[range, dict[str, object]]]:
-    # tomllib gives no line numbers, so each statement, a table header or a key with its whole
-    # value, is parsed alone, from its first line to the first line at which it parses.
+    # tomllib gives no line numbers, so each statement is parsed alone, up to the line it ends on.
     start = 0
     while start < len(lines):
         end, statement = next(
@@ -198,8 +195,9 @@ def statements(lines: list[str]) -> Iterator[tuple[range, dict[str, object]]]:
 
 
 def parsed(lines: list[str]) -> dict[str, object] | None:
+    # A CRLF file's lines end in a \r, which TOML reads only before a \n.
     try:
-        return tomllib.loads("\n".join(lines))
+        return tomllib.loads("\n".join(line.removesuffix("\r") for line in lines))
     except tomllib.TOMLDecodeError:
         return None
 

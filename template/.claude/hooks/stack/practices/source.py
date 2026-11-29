@@ -38,8 +38,7 @@ def parse_python(lines: list[str]) -> PythonFile | None:
 
 
 def line_comment(line: str) -> str | None:
-    # The comment of a TOML, YAML, INI or Makefile line. A `#` glued to the text before it is no
-    # comment in YAML or in a shell recipe line (`url: https://x.test/#frag`).
+    # A `#` glued to the text before it is no comment in YAML or a recipe (`url: x.test/#frag`).
     if line.lstrip().startswith("#"):
         return line.strip()
     if '"""' in line or "'''" in line:
@@ -53,8 +52,7 @@ def text_comments(lines: list[str]) -> dict[int, str]:
 
 
 def comments_above(lines: list[str], at: int, comments: dict[int, str]) -> str:
-    # Where the reason for a skipped check or a loosened config goes when it does not fit on its
-    # line: the comment lines directly above, without their `#`, one per line.
+    # Where a reason goes that does not fit on its line, without each line's `#`.
     above: list[str] = []
     for line_at in range(at - 1, -1, -1):
         comment = comments.get(line_at)
@@ -75,8 +73,7 @@ def plain_comment(comment: str) -> bool:
 
 
 def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:
-    # The first line of each node whose line the edit adds, in file order, but for an old line that
-    # the edit only gave a comment or took one from.
+    # The line of each node the edit adds, unless it only gave an old line a comment or took one.
     before = {without_comment(line) for line in edit.removed}
     lines = [
         edit.new[node.lineno - 1]
