@@ -66,8 +66,7 @@ echo "-- skipped checks: no rule code, or no reason in the form (must stop)"
 edit 2 "bare noqa"                    "$APP" 'x = 1' 'x = 1  # noqa'
 edit 2 "noqa code, no reason"         "$APP" '    except ValueError:' '    except ValueError:  # noqa: S110'
 edit 2 "file-level ruff noqa"         "$APP" 'import x' $'# ruff: noqa: E501\nimport x'
-edit 2 "bare type ignore"             "$APP" 'a = f()' 'a = f()  # type: ignore'
-edit 2 "type ignore code, no reason"  "$APP" 'a = f()' 'a = f()  # type: ignore[assignment]'
+edit 2 "type ignore, even with a reason" "$APP" 'a = f()' "a = f()  # type: ignore[assignment] stub is wrong upstream. $TRIED"
 edit 2 "pyright ignore, no reason"    "$APP" 'a = f()' 'a = f()  # pyright: ignore[reportAssignmentType]'
 edit 2 "pyright directive, no reason" "$APP" 'import x' $'# pyright: basic\nimport x'
 edit 2 "nosec code, no reason"        "$APP" 'y = load(f)' 'y = load(f)  # nosec B506'
@@ -111,6 +110,8 @@ says yes "Write it in this form: # pyright: ignore[<rule name>] <reason>" "the p
   "$APP" 'a = f()' 'a = f()  # pyright: ignore[reportOptionalMemberAccess]'
 says no "reportAssignmentType" "the form names no rule the line didn't skip" \
   "$APP" 'a = f()' 'a = f()  # pyright: ignore[reportOptionalMemberAccess]'
+says yes "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not read # type: ignore)" \
+  "a type ignore gets the pyright form" "$APP" 'a = f()' "a = f()  # type: ignore[assignment] stub is wrong upstream. $TRIED"
 says yes "Write it in this form: # jscpd:ignore-start <reason>, and # jscpd:ignore-end" \
   "the jscpd form shows the reason and the end marker" "$APP" 'x = c()' $'# jscpd:ignore-start\nx = c()'
 says yes "(ruff, basedpyright, bandit, pytest, jscpd)" "the stop sends the agent to jscpd's docs too" \
@@ -124,7 +125,6 @@ says yes "Write it in this form: <the line that sets the filter>  # <reason>" \
 echo "-- skipped checks: rule code and a reason in the form, on the line or above (goes on)"
 edit 0 "noqa code + reason"           "$APP" 'x = c()' "x = c()  # noqa: F821 defined by the plugin loader. $TRIED"
 edit 0 "noqa code + 2nd-hash reason"  "$APP" 'q = c == True' "q = c == True  # noqa: E712  # SQLAlchemy needs ==. $TRIED"
-edit 0 "type ignore code + reason"    "$APP" 'a = f()' "a = f()  # type: ignore[assignment] stub is wrong upstream. $TRIED"
 edit 0 "pyright ignore + reason"      "$APP" 'a = f()' "a = f()  # pyright: ignore[reportAssignmentType]  # stub bug. $TRIED"
 edit 0 "nosec code + reason"          "$APP" 'y = load(f)' "y = load(f)  # nosec B506 config file is ours. $TRIED"
 edit 0 "pragma no cover + reason"     "$APP" 'def f():' "def f():  # pragma: no cover runs only on the host. $TRIED"
