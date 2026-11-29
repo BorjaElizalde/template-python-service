@@ -44,7 +44,7 @@ build() {  # build <tag> [<make variable>...]: what Build does on a merge to mai
 build v1
 
 AGENTIC_ANSWERS=(--data issues_repo=acme/tasks --data worktree_root=../trees)
-PYTHON_ANSWERS=(--data package_name=app --data 'test_boundaries=[release.run]')
+PYTHON_ANSWERS=(--data package_name=app)
 # A two-layer project on an earlier agentic release, which the README's first step brings forward.
 TWO="$OUT/two-layers"
 uvx --quiet copier copy --quiet --defaults --vcs-ref "$(git -C "$OUT/agentic" describe --tags --abbrev=0 HEAD~1)" \
@@ -100,7 +100,7 @@ expect "a release is a commit off main whose second parent is the release before
 has_parts() {  # has_parts <project> [<part>...]: the project's rule folders and stack.json hold exactly these parts
   local folders parts
   folders="$(find "$1/.claude/rules" -mindepth 1 -type d -exec basename {} \; | sort | paste -sd ' ' -)"
-  parts="$(jq -r '.parts | sort | join(" ")' "$1/.claude/hooks/practices/stack.json")"
+  parts="$(jq -r '.parts | sort | join(" ")' "$1/.claude/hooks/stack/stack.json")"
   [ "$folders" = "${*:2}" ] && [ "$parts" = "${*:2}" ] ||
     { echo "FAIL rule folders: '$folders', stack.json's parts: '$parts'"; return 1; }
 }
@@ -116,14 +116,13 @@ expect "copier update across a release that bundles an agentic change delivers i
   [ -f update-probe.txt ] && grep -qx '_commit: v2' .copier-answers.python-service.yaml"
 expect "an update gives a project whose answers hold no parts every part" has_parts "$D" api batch database
 
-expect "stack.json carries the test boundaries" bash -c "[ \"\$(jq -c .boundaries '$D/.claude/hooks/practices/stack.json')\" = '[\"release.run\"]' ]"
-expect "stack.json names the package" bash -c "[ \"\$(jq -r .package '$D/.claude/hooks/practices/stack.json')\" = app ]"
+expect "stack.json names the package" bash -c "[ \"\$(jq -r .package '$D/.claude/hooks/stack/stack.json')\" = app ]"
 expect "every script parses" bash -c "for f in \$(find '$D' -name '*.sh'); do bash -n \"\$f\" || exit 1; done"
 expect "shellcheck passes this template's scripts and the tests'" bash -c "cd '$ROOT' &&
   find template tests -name '*.sh' -exec uvx --quiet --from shellcheck-py shellcheck -f gcc {} +"
-expect "agentic practices protocol suite" bash "$D/.claude/hooks/practices/guard.test.sh"
-expect "python practices suite" bash "$D/.claude/hooks/practices/python.test.sh"
-expect "format hook suite" bash "$D/.claude/hooks/stack/format.test.sh"
+expect "a project gets no test suite" bash -c \
+  "[ -z \"\$(find '$D' -name '*.test.sh' -o -path '*/.claude/*' -name 'test_*.py')\" ]"
+expect "format hook suite" bash "$ROOT/tests/format.test.sh" "$D"
 rule_paths() {  # rule_paths <rule> <path...>: the rendered rule loads for exactly these paths
   local got
   got="$(sed -n '2,/^---$/s/^  - "\(.*\)"$/\1/p' "$D/.claude/rules/$1")"
@@ -178,29 +177,27 @@ has_services_rule() {  # has_services_rule <project> [<part>...]: services.md is
   [ -f "$1/.claude/rules/services.md" ] && got=yes
   [ "$got" = "$want" ] || { echo "FAIL services.md is there: $got; want: $want"; return 1; }
 }
-# has_boundary_check <project> <boundary|no-boundary>: the guard stops a new direct test exactly
-# when the project has a boundary.
-has_boundary_check() {
-  local status=0 stops=no want=no
-  [ "$2" = boundary ] && want=yes
-  jq -n --arg p "$1/tests/test_new.py" --arg c $'def test_x():\n    assert double(2) == 4\n' \
-    '{tool_input: {file_path: $p, content: $c}}' | bash "$1/.claude/hooks/practices/guard.sh" >/dev/null 2>&1 ||
-    status=$?
-  [ "$status" -eq 2 ] && stops=yes
-  [ "$stops" = "$want" ] || { echo "FAIL the guard stops a new direct test: $stops; want: $want"; return 1; }
+stops_migration_docstring() {  # stops_migration_docstring <project> [<part>...]: its hook stops one exactly without database
+  local hook want=deny got
+  [[ " ${*:2} " == *" database "* ]] && want=none
+  hook="$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("practices/guard.sh"))' "$1/.claude/settings.json")"
+  got="$(jq -n --arg p "$1/database/versions/a1_add_x.py" --arg c $'"""add x\n\nRevision ID: a1\n"""\n' \
+    '{tool_input: {file_path: $p, content: $c}}' | CLAUDE_PROJECT_DIR="$1" sh -c "$hook" |
+    jq -r '.hookSpecificOutput.permissionDecision // "none"')"
+  [ "${got:-none}" = "$want" ] || { echo "FAIL the hook's decision: ${got:-none}; want: $want"; return 1; }
 }
-part_copy_holds() {  # part_copy_holds <project> <boundary|no-boundary> [<part>...]
-  has_parts "$1" "${@:3}" && has_services_rule "$1" "${@:3}" && names_only_rules_it_has "$1" && no_jinja_in "$1" &&
-    has_settings_of "$1" "${@:3}" && has_boundary_check "$1" "$2"
+part_copy_holds() {  # part_copy_holds <project> [<part>...]
+  has_parts "$@" && has_services_rule "$@" && names_only_rules_it_has "$1" && no_jinja_in "$1" &&
+    has_settings_of "$@" && stops_migration_docstring "$@"
 }
-expect "a copy with no part gets the Python layer alone, and a new direct test goes through" \
-  part_copy_holds "$NONE" no-boundary
-expect "a copy with the API gets its rules, checks and settings alone" part_copy_holds "$API" boundary api
-expect "a copy with batch tasks gets their rules and checks alone" part_copy_holds "$BATCH" boundary batch
-expect "a copy with a database gets its rules, checks and settings alone, and no boundary" \
-  part_copy_holds "$DATABASE" no-boundary database
+expect "a copy with no part gets the Python layer alone, and its hook, with no .venv, stops a migration's module docstring" \
+  part_copy_holds "$NONE"
+expect "a copy with the API gets its rules, checks and settings alone" part_copy_holds "$API" api
+expect "a copy with batch tasks gets their rules and checks alone" part_copy_holds "$BATCH" batch
+expect "a copy with a database gets its rules, checks and settings alone, and its hook lets a migration's module docstring through" \
+  part_copy_holds "$DATABASE" database
 expect "a copy with every part gets every part's rules, checks and settings" \
-  part_copy_holds "$D" boundary api batch database
+  part_copy_holds "$D" api batch database
 changes_parts() {
   commit "$API" copy &&
     (cd "$API" && uvx --quiet copier update --quiet --defaults -a .copier-answers.python-service.yaml \
@@ -218,6 +215,20 @@ mkdir -p "$D/app" "$D/tests"
 printf 'def double(x: int) -> int:\n    return x * 2\n' >"$D/app/core.py"
 printf 'from app.core import double\n\n\ndef test_double():\n    assert double(2) == 4\n' >"$D/tests/test_core.py"
 expect "a new project passes make gate, its untyped test exempt from ANN" make -s -C "$D" gate
+# A project's basedpyright skips .claude/, and the checks import the modules beside them by name.
+PRACTICES=("$D/.claude/hooks/stack/practices" "$ROOT/tests/practices")
+jq -n --arg d "$D" --arg t "$ROOT/tests/practices" '{extends: "\($d)/basedpyright.base.json",
+  venvPath: $d, venv: ".venv", extraPaths: ["\($d)/.claude/hooks/stack/practices", $t]}' \
+  >"$OUT/practices-pyright.json"
+# On the project's Python, and with no cache, which would land in the template.
+expect "practice checks suite" env PYTHONDONTWRITEBYTECODE=1 \
+  uv run --quiet --project "$D" pytest -q -p no:cacheprovider "$ROOT/tests/practices"
+expect "the practice checks and their tests pass ruff's rules with a project's settings" \
+  uv run --quiet --project "$D" ruff check --config "$D/pyproject.toml" "${PRACTICES[@]}"
+expect "the practice checks and their tests pass ruff's format with a project's settings" \
+  uv run --quiet --project "$D" ruff format --check --config "$D/pyproject.toml" "${PRACTICES[@]}"
+expect "the practice checks and their tests pass basedpyright with a project's settings" \
+  uv run --quiet --project "$D" basedpyright -p "$OUT/practices-pyright.json" "${PRACTICES[@]}"
 # Stand-ins for claude and tmux let make claude run here without starting either.
 mkdir "$OUT/stand-ins"
 for tool in claude tmux; do printf '#!/bin/sh\n' >"$OUT/stand-ins/$tool" && chmod +x "$OUT/stand-ins/$tool"; done
@@ -437,7 +448,7 @@ PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n$(head -c 900 /dev/urandom | base6
 expect "pre-commit's gitleaks passes a file with no secret" hook_with app/typed.py 'def g(x: int) -> int:\n    return x\n' "${BASE[@]}" gitleaks
 expect "pre-commit's gitleaks stops a token in a Python file" fails_hook app/settings.py "TOKEN = \"$TOKEN\"\n" "${BASE[@]}" gitleaks
 expect "pre-commit's gitleaks stops a private key in a file of another type" fails_hook deploy.pem "$PRIVATE_KEY" "${BASE[@]}" gitleaks
-# The practices hook asks for a skip's reason in these places, so gitleaks must still skip there.
+# The skipped-check rule puts a skip's reason in these places, so gitleaks must still skip there.
 REASON='A fixture GitHub never issued. Tried a stub, but it hides the token format.'
 expect "pre-commit's gitleaks skips a line that holds gitleaks:allow and its reason" hook_with app/fixture.py \
   "TOKEN = \"$TOKEN\"  # gitleaks:allow $REASON\n" "${BASE[@]}" gitleaks

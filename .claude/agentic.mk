@@ -12,9 +12,8 @@ TMUX_SOCKET := $(notdir $(CURDIR))
 # tmux reads a dot in a session name as a target's separator, and -A looks the name up as a target.
 TMUX_SESSION := $(subst .,_,$(TMUX_SOCKET))
 # The main session's command. Claude Code reads the template's .claude/settings.json by itself,
-# and the project's own settings only through --settings. The shell reads prompt, which make
-# exports; -- stops a flag like --remote-control [name] taking it.
-MAIN_SESSION = $(KEEP_AWAKE) claude --settings .claude/settings.project.json $(CLAUDE_FLAGS) $(args) $${prompt:+-- "$$prompt"}
+# and the project's own settings only through --settings.
+MAIN_SESSION = $(KEEP_AWAKE) claude --settings .claude/settings.project.json $(CLAUDE_FLAGS) $(args)
 # The variables GNU make adds to a recipe's environment: its own, and those its command line sets.
 MAKE_VARS = MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR \
   $(foreach v,$(.VARIABLES),$(if $(findstring command line,$(origin $v)),$v))
@@ -31,5 +30,5 @@ help: ## List every target, under the file that defines it.
 # this shell, so claude in its first window has this shell's environment; a closed terminal window
 # only detaches tmux, so it stops neither claude nor the keep-awake that wraps it. tmux refuses a
 # client nested into its own server, so inside the repository's tmux claude runs in place.
-claude: ## Start Claude in this repository's tmux, or attach to it, kept awake until Claude exits; inside that tmux, start it in place: args="--continue" prompt="/loop ..."
+claude: ## Start Claude in this repository's tmux, or attach to it, kept awake until Claude exits; inside that tmux, start it in place: args="--continue"
 	@env $(addprefix -u ,$(MAKE_VARS)) $(if $(filter %/$(TMUX_SOCKET),$(TMUX_SOCKET_IN)),$(MAIN_SESSION),tmux -L '$(TMUX_SOCKET)' source-file .claude/tmux.conf \; new-session -A -s '$(TMUX_SESSION)' -n main $(MAIN_SESSION))
