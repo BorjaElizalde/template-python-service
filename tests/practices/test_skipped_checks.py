@@ -10,6 +10,7 @@ from guard import (
     STOP,
     TRIED,
     answer,
+    cases,
     edit_call,
     says,
     write_call,
@@ -20,518 +21,381 @@ A_TEST = "def test_x():\n    pass"
 
 
 @pytest.mark.parametrize(
+    ("want", "line", "comment"),
+    cases(
+        ("bare noqa", STOP, "x = 1", "# noqa"),
+        ("noqa code, no reason", STOP, "x = c()", "# noqa: F821"),
+        (
+            "noqa code + 2nd-hash reason",
+            SILENT,
+            "q = c == True",
+            f"# noqa: E712  # SQLAlchemy needs ==. {TRIED}",
+        ),
+        (
+            "type ignore, even with a reason",
+            STOP,
+            "a = f()",
+            f"# type: ignore[assignment] stub is wrong upstream. {TRIED}",
+        ),
+        ("pyright ignore, no reason", STOP, "a = f()", "# pyright: ignore[reportAssignmentType]"),
+        (
+            "pyright ignore + reason",
+            SILENT,
+            "a = f()",
+            f"# pyright: ignore[reportAssignmentType]  # stub bug. {TRIED}",
+        ),
+        ("nosec code, no reason", STOP, "y = load(f)", "# nosec B506"),
+        (
+            "nosec code + reason",
+            SILENT,
+            "y = load(f)",
+            f"# nosec B506 config file is ours. {TRIED}",
+        ),
+        ("fmt skip, reason w/o 2nd #", STOP, "x = [1]", f"# fmt: skip keep aligned. {TRIED}"),
+        ("fmt skip + 2nd-hash reason", SILENT, "x = [1]", f"# fmt: skip  # keep aligned. {TRIED}"),
+    ),
+)
+def test_a_directive_at_the_end_of_a_line(want: str, line: str, comment: str) -> None:
+    assert answer(edit_call(APP, line, f"{line}  {comment}")) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "comment"),
+    cases(
+        ("pragma no cover", STOP, "# pragma: no cover"),
+        ("pragma no cover + reason", SILENT, f"# pragma: no cover runs only on the host. {TRIED}"),
+    ),
+)
+def test_a_pragma_on_a_function(want: str, comment: str) -> None:
+    assert answer(edit_call(APP, "def f():", f"def f():  {comment}", FUNCTION)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "reason"),
+    cases(
+        ("a why, no Tried sentence", STOP, "defined by the plugin loader"),
+        ("Tried with no but", STOP, "defined by the plugin loader. Tried importing it."),
+        ("Tried with no why before it", STOP, "Tried importing it, but the import cycles."),
+        ("second Tried with no but", STOP, f"defined by the plugin loader. {TRIED} Tried a stub."),
+        ("noqa code + reason", SILENT, f"defined by the plugin loader. {TRIED}"),
+    ),
+)
+def test_the_reason_after_a_noqa_code(want: str, reason: str) -> None:
+    assert answer(edit_call(APP, "x = c()", f"x = c()  # noqa: F821 {reason}")) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "above"),
+    cases(
+        ("reason above, code in between", STOP, f"# Defined by the plugin loader. {TRIED}\ny = 1"),
+        ("reason on the lines above", REMIND, f"# Defined by the plugin loader.\n# {TRIED}"),
+        (
+            "a Tried sentence wrapped over two lines",
+            REMIND,
+            "# Defined by the plugin loader.\n# Tried importing it, but the import\n"
+            "#   cycles back into this module.",
+        ),
+    ),
+)
+def test_a_reason_on_the_lines_above_a_noqa(want: str, above: str) -> None:
+    assert answer(edit_call(APP, "x = c()", f"{above}\nx = c()  # noqa: F821")) == want
+
+
+@pytest.mark.parametrize(
+    ("above", "line"),
+    cases(
+        ("reason above a bare noqa", f"# Defined by the plugin loader.\n# {TRIED}", "x = c()"),
+        ("stop wins over a reminder", "# A comment.", "a = 1\nb = 1"),
+    ),
+)
+def test_a_bare_noqa_under_comment_lines_stops(above: str, line: str) -> None:
+    assert answer(edit_call(APP, line, f"{above}\n{line}  # noqa")) == STOP
+
+
+@pytest.mark.parametrize(
+    ("want", "rel", "above", "line"),
+    cases(
+        ("file-level ruff noqa", STOP, APP, "# ruff: noqa: E501", "import x"),
+        ("pyright directive, no reason", STOP, APP, "# pyright: basic", "import x"),
+        (
+            "pyright directive + reason above",
+            REMIND,
+            APP,
+            f"# Generated module; types come from the wire.\n# {TRIED}\n# pyright: basic",
+            "import x",
+        ),
+        ("fmt off, nothing above", STOP, APP, "# fmt: off", "x = [1]"),
+        ("fmt off, trailing reason", STOP, APP, f"# fmt: off  # aligned table. {TRIED}", "x = [1]"),
+        (
+            "fmt off + reason above",
+            REMIND,
+            IN_TESTS,
+            f"# One case per row reads as a spec.\n# {TRIED}\n# fmt: off",
+            "x = [1]",
+        ),
+        ("jscpd marker inside prose", STOP, APP, "# keep this jscpd:ignore-start", "x = c()"),
+    ),
+)
+def test_a_directive_on_a_line_of_its_own(want: str, rel: str, above: str, line: str) -> None:
+    assert answer(edit_call(rel, line, f"{above}\n{line}")) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "start"),
+    cases(
+        ("jscpd ignore-start, no reason", STOP, "# jscpd:ignore-start"),
+        (
+            "jscpd ignore-start + reason",
+            SILENT,
+            f"# jscpd:ignore-start the two totals change apart. {TRIED}",
+        ),
+        (
+            "jscpd ignore-start + reason above",
+            REMIND,
+            f"# The two totals change apart.\n# {TRIED}\n# jscpd:ignore-start",
+        ),
+    ),
+)
+def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
+    assert answer(edit_call(APP, "x = c()", f"{start}\nx = c()\n# jscpd:ignore-end")) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "decorator"),
+    cases(
+        ("mark.skip, no reason", STOP, "@pytest.mark.skip"),
+        ("skipif, no reason", STOP, '@pytest.mark.skipif(sys.platform == "win32")'),
+        (
+            "skipif reason, no Tried",
+            STOP,
+            '@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows")',
+        ),
+        (
+            "skipif + reason + Tried comment",
+            REMIND,
+            f'@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows")  # {TRIED}',
+        ),
+        (
+            "filterwarnings mark that ignores, no reason",
+            STOP,
+            '@pytest.mark.filterwarnings("ignore::DeprecationWarning")',
+        ),
+        (
+            "filterwarnings mark, no Tried",
+            STOP,
+            '@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # the SDK warns on import',
+        ),
+        (
+            "filterwarnings mark + reason",
+            REMIND,
+            f'@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # The SDK warns on import. {TRIED}',
+        ),
+        (
+            "mark with error and another filter",
+            STOP,
+            '@pytest.mark.filterwarnings("error", "ignore::UserWarning")',
+        ),
+        (
+            "filterwarnings mark that raises",
+            SILENT,
+            '@pytest.mark.filterwarnings("error::UserWarning")',
+        ),
+        # The parser reads each call and each comment whole, whatever lines it spans.
+        (
+            "mark with its filter on the next line + reason above",
+            REMIND,
+            f"# The SDK warns on import.\n# {TRIED}\n"
+            '@pytest.mark.filterwarnings(\n    "ignore::DeprecationWarning"\n)',
+        ),
+        (
+            "mark with its error filter on the next line",
+            SILENT,
+            '@pytest.mark.filterwarnings(\n    "error::UserWarning"\n)',
+        ),
+        (
+            "skipif split over lines, its reason inside the call",
+            REMIND,
+            '@pytest.mark.skipif(\n    sys.platform == "win32",\n    reason="no fork on Windows",\n'
+            f")  # {TRIED}",
+        ),
+    ),
+)
+def test_a_mark_on_a_test(want: str, decorator: str) -> None:
+    test = "def test_x():"
+    assert answer(edit_call(IN_TESTS, test, f"{decorator}\n{test}", A_TEST)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "body"),
+    cases(
+        ("pytest.skip()", STOP, "    pytest.skip()"),
+        (
+            "pytest.skip reason, no Tried",
+            STOP,
+            '    pytest.skip(f"Lucide icon source unreachable: {exc}")',
+        ),
+        (
+            "pytest.skip + reason above",
+            REMIND,
+            f"    # The icon list lives only upstream.\n    # {TRIED}\n"
+            '    pytest.skip(f"Lucide icon source unreachable: {exc}")',
+        ),
+    ),
+)
+def test_a_skip_in_a_test_body(want: str, body: str) -> None:
+    assert answer(edit_call(IN_TESTS, "    pass", body, A_TEST)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "line"),
+    cases(
+        (
+            "conftest filter that ignores, no reason",
+            STOP,
+            '    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")',
+        ),
+        (
+            "conftest filter split before its name, no reason",
+            STOP,
+            "    config.addinivalue_line(\n"
+            '        "filterwarnings", "ignore::DeprecationWarning"\n    )',
+        ),
+        (
+            "conftest filter + reason",
+            REMIND,
+            f'    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")  # The SDK warns. {TRIED}',
+        ),
+        (
+            "conftest filter that raises",
+            SILENT,
+            '    config.addinivalue_line("filterwarnings", "error::UserWarning")',
+        ),
+        (
+            "conftest marker line",
+            SILENT,
+            '    config.addinivalue_line("markers", "slow: runs for minutes")',
+        ),
+    ),
+)
+def test_a_line_in_pytest_configure(want: str, line: str) -> None:
+    hook = "def pytest_configure(config):"
+    assert answer(edit_call(CONFTEST, hook, f"{hook}\n{line}")) == want
+
+
+@pytest.mark.parametrize(
+    "new",
+    cases(
+        (
+            "module mark that shows warnings, no reason",
+            'import pytest\n\npytestmark = pytest.mark.filterwarnings("default")',
+        ),
+    ),
+)
+def test_a_module_mark_that_lets_warnings_pass_stops(new: str) -> None:
+    assert answer(edit_call(IN_TESTS, "import pytest", new)) == STOP
+
+
+@pytest.mark.parametrize(
     ("want", "edit"),
-    [
-        # A skipped check with no rule code, or no reason in the form.
-        pytest.param(STOP, edit_call(APP, "x = 1", "x = 1  # noqa"), id="bare noqa"),
-        pytest.param(
-            STOP, edit_call(APP, "x = c()", "x = c()  # noqa: F821"), id="noqa code, no reason"
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "import x", "# ruff: noqa: E501\nimport x"),
-            id="file-level ruff noqa",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP,
-                "a = f()",
-                f"a = f()  # type: ignore[assignment] stub is wrong upstream. {TRIED}",
-            ),
-            id="type ignore, even with a reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "a = f()", "a = f()  # pyright: ignore[reportAssignmentType]"),
-            id="pyright ignore, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "import x", "# pyright: basic\nimport x"),
-            id="pyright directive, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "y = load(f)", "y = load(f)  # nosec B506"),
-            id="nosec code, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "def f():", "def f():  # pragma: no cover", FUNCTION),
-            id="pragma no cover",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "x = [1]", f"x = [1]  # fmt: skip keep aligned. {TRIED}"),
-            id="fmt skip, reason w/o 2nd #",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "x = [1]", f"# fmt: off  # aligned table. {TRIED}\nx = [1]"),
-            id="fmt off, trailing reason",
-        ),
-        pytest.param(
-            STOP, edit_call(APP, "x = [1]", "# fmt: off\nx = [1]"), id="fmt off, nothing above"
-        ),
-        pytest.param(
-            STOP,
-            edit_call(IN_TESTS, "def test_x():", "@pytest.mark.skip\ndef test_x():", A_TEST),
-            id="mark.skip, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.skipif(sys.platform == "win32")\ndef test_x():',
-                A_TEST,
-            ),
-            id="skipif, no reason",
-        ),
-        pytest.param(
-            STOP, edit_call(IN_TESTS, "    pass", "    pytest.skip()", A_TEST), id="pytest.skip()"
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.filterwarnings("ignore::DeprecationWarning")\ndef test_x():',
-                A_TEST,
-            ),
-            id="filterwarnings mark that ignores, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "import pytest",
-                'import pytest\n\npytestmark = pytest.mark.filterwarnings("default")',
-            ),
-            id="module mark that shows warnings, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.filterwarnings("error", "ignore::UserWarning")\ndef test_x():',
-                A_TEST,
-            ),
-            id="mark with error and another filter",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # the SDK warns on import\n'
-                "def test_x():",
-                A_TEST,
-            ),
-            id="filterwarnings mark, no Tried",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                CONFTEST,
-                "def pytest_configure(config):",
-                "def pytest_configure(config):\n"
-                '    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")',
-            ),
-            id="conftest filter that ignores, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                CONFTEST,
-                "def pytest_configure(config):",
-                "def pytest_configure(config):\n    config.addinivalue_line(\n"
-                '        "filterwarnings", "ignore::DeprecationWarning"\n    )',
-            ),
-            id="conftest filter split before its name, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "x = c()", "# jscpd:ignore-start\nx = c()\n# jscpd:ignore-end"),
-            id="jscpd ignore-start, no reason",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "x = c()", "# keep this jscpd:ignore-start\nx = c()"),
-            id="jscpd marker inside prose",
-        ),
-        pytest.param(STOP, write_call(APP, "import os  # noqa\n"), id="Write: new file, bare noqa"),
-        pytest.param(
-            STOP,
-            edit_call(APP, "x = c()", "x = c()  # noqa: F821 defined by the plugin loader"),
-            id="a why, no Tried sentence",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP,
-                "x = c()",
-                "x = c()  # noqa: F821 defined by the plugin loader. Tried importing it.",
-            ),
-            id="Tried with no but",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP, "x = c()", "x = c()  # noqa: F821 Tried importing it, but the import cycles."
-            ),
-            id="Tried with no why before it",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP,
-                "x = c()",
-                f"x = c()  # noqa: F821 defined by the plugin loader. {TRIED} Tried a stub.",
-            ),
-            id="second Tried with no but",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP, "x = c()", f"# Defined by the plugin loader.\n# {TRIED}\nx = c()  # noqa"
-            ),
-            id="reason above a bare noqa",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                APP,
-                "x = c()",
-                f"# Defined by the plugin loader. {TRIED}\ny = 1\nx = c()  # noqa: F821",
-            ),
-            id="reason above, code in between",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows")\ndef test_x():',
-                A_TEST,
-            ),
-            id="skipif reason, no Tried",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                IN_TESTS,
-                "    pass",
-                '    pytest.skip(f"Lucide icon source unreachable: {exc}")',
-                A_TEST,
-            ),
-            id="pytest.skip reason, no Tried",
-        ),
-        pytest.param(
+    cases(
+        (
+            "old_string ending at the file's last newline",
             STOP,
             edit_call(APP, "x = 1\n", "x = 1  # noqa\n"),
-            id="old_string ending at the file's last newline",
         ),
-        pytest.param(
-            STOP,
-            edit_call(APP, "a = 1\nb = 1", "# A comment.\na = 1\nb = 1  # noqa"),
-            id="stop wins over a reminder",
-        ),
-        # A rule code and a reason in the form, on the line or above.
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP, "x = c()", f"x = c()  # noqa: F821 defined by the plugin loader. {TRIED}"
-            ),
-            id="noqa code + reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP, "q = c == True", f"q = c == True  # noqa: E712  # SQLAlchemy needs ==. {TRIED}"
-            ),
-            id="noqa code + 2nd-hash reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP,
-                "a = f()",
-                f"a = f()  # pyright: ignore[reportAssignmentType]  # stub bug. {TRIED}",
-            ),
-            id="pyright ignore + reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP, "y = load(f)", f"y = load(f)  # nosec B506 config file is ours. {TRIED}"
-            ),
-            id="nosec code + reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP,
-                "def f():",
-                f"def f():  # pragma: no cover runs only on the host. {TRIED}",
-                FUNCTION,
-            ),
-            id="pragma no cover + reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                APP,
-                "x = c()",
-                f"# jscpd:ignore-start the two totals change apart. {TRIED}\nx = c()\n# jscpd:ignore-end",
-            ),
-            id="jscpd ignore-start + reason",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                APP,
-                "x = c()",
-                f"# The two totals change apart.\n# {TRIED}\n# jscpd:ignore-start\nx = c()\n# jscpd:ignore-end",
-            ),
-            id="jscpd ignore-start + reason above",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(APP, "x = c()", "x = c()\n# jscpd:ignore-end"),
-            id="jscpd ignore-end alone skips nothing",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(APP, "x = [1]", f"x = [1]  # fmt: skip  # keep aligned. {TRIED}"),
-            id="fmt skip + 2nd-hash reason",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                APP, "x = c()", f"# Defined by the plugin loader.\n# {TRIED}\nx = c()  # noqa: F821"
-            ),
-            id="reason on the lines above",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                APP,
-                "x = c()",
-                "# Defined by the plugin loader.\n# Tried importing it, but the import\n"
-                "#   cycles back into this module.\nx = c()  # noqa: F821",
-            ),
-            id="a Tried sentence wrapped over two lines",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                APP,
-                "import x",
-                f"# Generated module; types come from the wire.\n# {TRIED}\n# pyright: basic\nimport x",
-            ),
-            id="pyright directive + reason above",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "x = [1]",
-                f"# One case per row reads as a spec.\n# {TRIED}\n# fmt: off\nx = [1]",
-            ),
-            id="fmt off + reason above",
-        ),
-        pytest.param(
-            SILENT,
-            write_call(
-                IN_TESTS,
-                f"# One case per row reads as a spec. {TRIED}\n# fmt: off\nx = [1]",
-                f"# One case per row reads as a spec. {TRIED}\nx = [1]",
-            ),
-            id="fmt off, reason above already in file",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                f'@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows")  # {TRIED}\n'
-                "def test_x():",
-                A_TEST,
-            ),
-            id="skipif + reason + Tried comment",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "    pass",
-                f"    # The icon list lives only upstream.\n    # {TRIED}\n"
-                '    pytest.skip(f"Lucide icon source unreachable: {exc}")',
-                A_TEST,
-            ),
-            id="pytest.skip + reason above",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                f'@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # The SDK warns on import. {TRIED}\n'
-                "def test_x():",
-                A_TEST,
-            ),
-            id="filterwarnings mark + reason",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                f"# The SDK warns on import.\n# {TRIED}\n"
-                '@pytest.mark.filterwarnings(\n    "ignore::DeprecationWarning"\n)\ndef test_x():',
-                A_TEST,
-            ),
-            id="mark with its filter on the next line + reason above",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.filterwarnings("error::UserWarning")\ndef test_x():',
-                A_TEST,
-            ),
-            id="filterwarnings mark that raises",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                CONFTEST,
-                "def pytest_configure(config):",
-                "def pytest_configure(config):\n"
-                f'    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")  # The SDK warns. {TRIED}',
-            ),
-            id="conftest filter + reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                CONFTEST,
-                "def pytest_configure(config):",
-                'def pytest_configure(config):\n    config.addinivalue_line("filterwarnings", "error::UserWarning")',
-            ),
-            id="conftest filter that raises",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                CONFTEST,
-                "def pytest_configure(config):",
-                'def pytest_configure(config):\n    config.addinivalue_line("markers", "slow: runs for minutes")',
-            ),
-            id="conftest marker line",
-        ),
-        pytest.param(
+        ("Write: new file, bare noqa", STOP, write_call(APP, "import os  # noqa\n")),
+        (
+            "old reason rewritten into the form",
             SILENT,
             edit_call(
                 APP,
                 "x = 1  # noqa: E501 long URL",
                 f"x = 1  # noqa: E501 a long URL cannot wrap. {TRIED}",
             ),
-            id="old reason rewritten into the form",
         ),
-        pytest.param(
+        (
+            "edit next to an old bare noqa",
             SILENT,
             edit_call(APP, "x = 1  # noqa\ny = 1", "x = 1  # noqa\ny = 2"),
-            id="edit next to an old bare noqa",
         ),
-        pytest.param(
+        (
+            "Write keeping an old bare noqa",
             SILENT,
             write_call(APP, "import os  # noqa\nx = 2\n", "import os  # noqa\nx = 1\n"),
-            id="Write keeping an old bare noqa",
         ),
-        pytest.param(SILENT, edit_call("app/case.md", "x", "x  # noqa"), id="not a .py file"),
-        # The parser reads each call and each comment whole, whatever lines it spans.
-        pytest.param(
+        (
+            "fmt off, reason above already in file",
             SILENT,
-            edit_call(
+            write_call(
                 IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.filterwarnings(\n    "error::UserWarning"\n)\ndef test_x():',
-                A_TEST,
+                f"# One case per row reads as a spec. {TRIED}\n# fmt: off\nx = [1]",
+                f"# One case per row reads as a spec. {TRIED}\nx = [1]",
             ),
-            id="mark with its error filter on the next line",
         ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                IN_TESTS,
-                "def test_x():",
-                '@pytest.mark.skipif(\n    sys.platform == "win32",\n    reason="no fork on Windows",\n'
-                f")  # {TRIED}\ndef test_x():",
-                A_TEST,
-            ),
-            id="skipif split over lines, its reason inside the call",
-        ),
-        pytest.param(SILENT, edit_call(APP, "x = 1", 'x = "# noqa"'), id="noqa inside a string"),
-        pytest.param(
-            SILENT,
-            edit_call(IN_TESTS, "x = 1", 'x = "@pytest.mark.skip"'),
-            id="a skip mark inside a string",
-        ),
-    ],
+    ),
 )
-def test_answer(want: str, edit: Edit) -> None:
+def test_only_the_lines_an_edit_adds_are_judged(want: str, edit: Edit) -> None:
     assert answer(edit) == want
 
 
 @pytest.mark.parametrize(
+    ("rel", "old", "new"),
+    cases(
+        ("noqa inside a string", APP, "x = 1", 'x = "# noqa"'),
+        ("a skip mark inside a string", IN_TESTS, "x = 1", 'x = "@pytest.mark.skip"'),
+        ("jscpd ignore-end alone skips nothing", APP, "x = c()", "x = c()\n# jscpd:ignore-end"),
+        ("not a .py file", "app/case.md", "x", "x  # noqa"),
+    ),
+)
+def test_text_that_only_looks_like_a_skip_is_silent(rel: str, old: str, new: str) -> None:
+    assert answer(edit_call(rel, old, new)) == SILENT
+
+
+@pytest.mark.parametrize(
     ("phrase", "edit"),
-    [
-        pytest.param(
+    cases(
+        (
+            "the stop sends the agent to the docs first",
             "Read the current documentation",
             edit_call(APP, "x = 1", "x = 1  # noqa"),
-            id="the stop sends the agent to the docs first",
         ),
-        pytest.param(
+        (
+            "the stop spells out the form",
             "Tried <alternative>, but <why it was discarded>",
             edit_call(APP, "x = 1", "x = 1  # noqa"),
-            id="the stop spells out the form",
         ),
         # A placeholder for the code, so the form never reads as advice to change the code skipped.
-        pytest.param(
+        (
+            "the pyright form shows a placeholder for the rule",
             "Write it in this form: # pyright: ignore[<rule name>] <reason>",
             edit_call(APP, "a = f()", "a = f()  # pyright: ignore[reportOptionalMemberAccess]"),
-            id="the pyright form shows a placeholder for the rule",
         ),
-        pytest.param(
+        (
+            "a type ignore gets the pyright form",
             "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not read # type: ignore)",
             edit_call(
                 APP,
                 "a = f()",
                 f"a = f()  # type: ignore[assignment] stub is wrong upstream. {TRIED}",
             ),
-            id="a type ignore gets the pyright form",
         ),
-        pytest.param(
+        (
+            "the jscpd form shows the reason and the end marker",
             "Write it in this form: # jscpd:ignore-start <reason>, and # jscpd:ignore-end",
             edit_call(APP, "x = c()", "# jscpd:ignore-start\nx = c()"),
-            id="the jscpd form shows the reason and the end marker",
         ),
-        pytest.param(
+        (
+            "the stop sends the agent to jscpd's docs too",
             "(ruff, basedpyright, bandit, pytest, jscpd)",
             edit_call(APP, "x = c()", "# jscpd:ignore-start\nx = c()"),
-            id="the stop sends the agent to jscpd's docs too",
         ),
-        pytest.param(
+        (
+            "the noqa form shows a placeholder for the code",
             "Write it in this form: # noqa: <rule code> <reason>",
             edit_call(APP, "x = 1", "x = 1  # noqa: E501"),
-            id="the noqa form shows a placeholder for the code",
         ),
-        pytest.param(
+        (
+            "the warning filter form shows where the reason goes",
             "Write it in this form: <the line that sets the filter>  # <reason>",
             edit_call(
                 IN_TESTS,
@@ -539,9 +403,8 @@ def test_answer(want: str, edit: Edit) -> None:
                 '@pytest.mark.filterwarnings("ignore")\ndef test_x():',
                 A_TEST,
             ),
-            id="the warning filter form shows where the reason goes",
         ),
-    ],
+    ),
 )
 def test_message_says(phrase: str, edit: Edit) -> None:
     assert phrase in says(edit)
@@ -549,18 +412,18 @@ def test_message_says(phrase: str, edit: Edit) -> None:
 
 @pytest.mark.parametrize(
     ("phrase", "edit"),
-    [
-        pytest.param(
+    cases(
+        (
+            "the form names no rule the line didn't skip",
             "reportAssignmentType",
             edit_call(APP, "a = f()", "a = f()  # pyright: ignore[reportOptionalMemberAccess]"),
-            id="the form names no rule the line didn't skip",
         ),
-        pytest.param(
+        (
+            "the noqa form names no code the line didn't skip",
             "BLE001",
             edit_call(APP, "x = 1", "x = 1  # noqa: E501"),
-            id="the noqa form names no code the line didn't skip",
         ),
-    ],
+    ),
 )
 def test_message_leaves_out(phrase: str, edit: Edit) -> None:
     assert phrase not in says(edit)

@@ -1,4 +1,5 @@
 # The agentic guard's part of each case: the edit it hands the checks, and the answer it gives.
+import pytest
 from checks import findings
 from practice import Edit, Stack
 
@@ -17,6 +18,11 @@ CONFTEST = "tests/conftest.py"
 
 # A reason in the form the rules give follows the why with one of these per alternative.
 TRIED = "Tried the fix the rule gives, but it breaks the callers."
+
+
+def cases(*rows: tuple[object, ...]) -> list[object]:
+    # Each row is one case: its id, then the values its test takes.
+    return [pytest.param(*values, id=str(case)) for case, *values in rows]
 
 
 def edit_call(rel: str, old_string: str, new_string: str, file: str | None = None) -> Edit:

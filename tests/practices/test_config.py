@@ -1,7 +1,7 @@
 import pytest
-from practice import Edit
+from pyproject import LOWER_TYPE_CHECKING_MODES
 
-from guard import REMIND, SILENT, STOP, TRIED, answer, edit_call, says
+from guard import REMIND, SILENT, STOP, TRIED, answer, cases, edit_call, says
 
 PYPROJECT = "pyproject.toml"
 SETTINGS = (
@@ -45,864 +45,578 @@ THEIRS_WITHOUT_INCLUDE = (
 
 
 @pytest.mark.parametrize(
-    ("want", "edit"),
-    [
-        # pyproject.toml: a setting that switches a check off stops until a reason sits next to it.
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, "select = [", 'ignore = ["E501"]\nselect = [', SETTINGS),
-            id="ruff ignore added",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                "[tool.basedpyright]",
-                '[tool.ruff.lint.per-file-ignores]\n"tests/**" = ["E501"]\n\n[tool.basedpyright]',
-                SETTINGS,
-            ),
-            id="per-file-ignores entry",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                '    "E501",',
-                '    "E501",\n    "E712",',
-                '[tool.ruff.lint]\nignore = [\n    "E501",\n]\n',
-            ),
-            id="item added to multi-line ignore",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, '    "E",  # pycodestyle\n', "", SETTINGS),
-            id="rule removed from select",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'typeCheckingMode = "recommended"',
-                'typeCheckingMode = "recommended"\nreportUnusedImport = false',
-                SETTINGS,
-            ),
-            id="type-check report turned off",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, 'typeCheckingMode = "recommended"', 'typeCheckingMode = "off"', SETTINGS
-            ),
-            id="type-check mode lowered",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'typeCheckingMode = "recommended"',
-                'typeCheckingMode = "standard"',
-                SETTINGS,
-            ),
-            id="type-check mode lowered to standard",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'typeCheckingMode = "recommended"',
-                'typeCheckingMode = "strict"',
-                SETTINGS,
-            ),
-            id="type-check mode lowered to strict",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'typeCheckingMode = "recommended"',
-                'typeCheckingMode = "recommended"\nfailOnWarnings = false',
-                SETTINGS,
-            ),
-            id="type-check warnings let pass",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'include = ["app"]', "include = []", SETTINGS),
-            id="type-check scope narrowed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'addopts = "-v"',
-                'addopts = "-v --deselect tests/test_x.py::test_y"',
-                SETTINGS,
-            ),
-            id="pytest deselect",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                '    "-v",',
-                '    "-v",\n    "--deselect=tests/test_x.py::test_y",',
-                ADDOPTS_ON_LINES,
-            ),
-            id="pytest deselect=, in a multi-line addopts",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = "-v -pno:warnings"', SETTINGS),
-            id="pytest plugin turned off, glued to its -p",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, 'addopts = "-v"', 'addopts = ["-v", "-p", "no:warnings"]', SETTINGS
-            ),
-            id="pytest plugin turned off, as list items",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, '    "-v",', '    "-v",\n    "-p",\n    "no:warnings",', ADDOPTS_ON_LINES
-            ),
-            id="pytest plugin turned off, in a multi-line addopts",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', "addopts = ['-v', '-k', 'smoke']", SETTINGS),
-            id="tests selected by name, as list items",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = """\n-k smoke\n"""', SETTINGS),
-            id="tests selected by name, at the start of a multi-line string's line",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', "addopts = \"-v -m 'not slow'\"", SETTINGS),
-            id="tests selected by mark",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = ["-v", "-m", "not slow"]', SETTINGS),
-            id="tests selected by mark, as list items",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = "-v -mslow"', SETTINGS),
-            id="tests selected by mark, glued to its -m",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                "[tool.basedpyright]",
-                "[tool.ruff.lint.flake8-bandit]\ncheck-typed-exception = false\n\n[tool.basedpyright]",
-                SETTINGS,
-            ),
-            id="typed except check off",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                "[tool.basedpyright]",
-                '[tool.ruff.lint.per-file-ignores]\n# E501: the fixtures hold long URLs.\n"tests/**" = ["E501"]\n\n'
-                "[tool.basedpyright]",
-                SETTINGS,
-            ),
-            id="per-file-ignores reason with no Tried sentence",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                '    "E",\n',
-                "",
-                f'[tool.ruff.lint]\nselect = [\n    "F",\n    # E: ruff format owns layout. {TRIED}\n    "E",\n]\n',
-            ),
-            id="rule removed, its reason only in an old comment",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                "select = ['F', 'E']",
-                "select = ['F']",
-                "[tool.ruff.lint]\nselect = ['F', 'E']\n",
-            ),
-            id="single-quoted rule removed from select",
-        ),
-        pytest.param(
+    ("want", "old", "new"),
+    cases(
+        ("ruff ignore added", STOP, "select = [", 'ignore = ["E501"]\nselect = ['),
+        (
+            "ignore with the reason on its line",
             REMIND,
-            edit_call(
-                PYPROJECT,
-                "[tool.basedpyright]",
-                f'[tool.ruff.lint.per-file-ignores]\n# E501: the fixtures hold long URLs.\n# {TRIED}\n"tests/**" = ["E501"]\n\n'
-                "[tool.basedpyright]",
-                SETTINGS,
-            ),
-            id="per-file-ignores reason above the entry",
+            "select = [",
+            f'ignore = ["E501"]  # E501: long URLs. {TRIED}\nselect = [',
         ),
-        pytest.param(
+        ("rule removed from select", STOP, '    "E",  # pycodestyle\n', ""),
+        (
+            "rule removed from select, reason where it was",
             REMIND,
-            edit_call(
-                PYPROJECT,
-                "select = [",
-                f'ignore = ["E501"]  # E501: long URLs. {TRIED}\nselect = [',
-                SETTINGS,
-            ),
-            id="ignore with the reason on its line",
+            '    "E",  # pycodestyle\n',
+            f"    # E: ruff format owns layout. {TRIED}\n",
         ),
-        pytest.param(
+        (
+            "select entry comment reworded (no stop, the comment reminds)",
             REMIND,
-            edit_call(
-                PYPROJECT,
-                'addopts = "-v"',
-                f"# The nightly job runs the slow tests. {TRIED}\naddopts = \"-v -m 'not slow'\"",
-                SETTINGS,
-            ),
-            id="tests selected by mark, reason above",
+            '    "E",  # pycodestyle',
+            '    "E",  # pycodestyle errors',
         ),
-        pytest.param(
+        (
+            "rule added to select",
+            SILENT,
+            '    "E",  # pycodestyle\n',
+            '    "E",  # pycodestyle\n    "BLE001",\n',
+        ),
+        (
+            "typed except check off",
+            STOP,
+            "[tool.basedpyright]",
+            "[tool.ruff.lint.flake8-bandit]\ncheck-typed-exception = false\n\n[tool.basedpyright]",
+        ),
+        (
+            "type-check report turned off",
+            STOP,
+            'typeCheckingMode = "recommended"',
+            'typeCheckingMode = "recommended"\nreportUnusedImport = false',
+        ),
+        (
+            "type-check warnings let pass",
+            STOP,
+            'typeCheckingMode = "recommended"',
+            'typeCheckingMode = "recommended"\nfailOnWarnings = false',
+        ),
+        (
+            "type-check mode lowered, reason above",
             REMIND,
-            edit_call(
-                PYPROJECT,
-                '    "E",  # pycodestyle\n',
-                f"    # E: ruff format owns layout. {TRIED}\n",
-                SETTINGS,
-            ),
-            id="rule removed from select, reason where it was",
+            'typeCheckingMode = "recommended"',
+            f'# This tool\'s generated stubs hold no types. {TRIED}\ntypeCheckingMode = "standard"',
         ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT, '    "E",  # pycodestyle', '    "E",  # pycodestyle errors', SETTINGS
-            ),
-            id="select entry comment reworded (no stop, the comment reminds)",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT,
-                'typeCheckingMode = "recommended"',
-                f'# This tool\'s generated stubs hold no types. {TRIED}\ntypeCheckingMode = "standard"',
-                SETTINGS,
-            ),
-            id="type-check mode lowered, reason above",
-        ),
-        pytest.param(
+        (
+            "type-check mode raised",
             SILENT,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = "-v -rm"', SETTINGS),
-            id="report chars that hold m",
+            'typeCheckingMode = "recommended"',
+            'typeCheckingMode = "all"',
         ),
-        pytest.param(
+        ("type-check scope narrowed", STOP, 'include = ["app"]', "include = []"),
+        ("type-check scope widened", SILENT, 'include = ["app"]', 'include = ["app", "tests"]'),
+        (
+            "unrelated section",
             SILENT,
-            edit_call(
-                PYPROJECT, 'addopts = "-v"', 'addopts = ["-v", "--strict-markers"]', SETTINGS
-            ),
-            id="pytest option that tightens",
+            'dependencies = ["fastapi"]',
+            'dependencies = ["fastapi", "exclude-me"]',
         ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '    "E",  # pycodestyle\n',
-                '    "E",  # pycodestyle\n    "BLE001",\n',
-                SETTINGS,
-            ),
-            id="rule added to select",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT, 'typeCheckingMode = "recommended"', 'typeCheckingMode = "all"', SETTINGS
-            ),
-            id="type-check mode raised",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(PYPROJECT, 'include = ["app"]', 'include = ["app", "tests"]', SETTINGS),
-            id="type-check scope widened",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                'dependencies = ["fastapi"]',
-                'dependencies = ["fastapi", "exclude-me"]',
-                SETTINGS,
-            ),
-            id="unrelated section",
-        ),
-        # pyproject.toml: a warning filter other than error lets a warning pass the tests.
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, '    "error",\n', "", FILTERS_ON_LINES),
-            id="error filter removed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'filterwarnings = ["error"]\n', "", FILTERS_ON_ONE_LINE),
-            id="filterwarnings line removed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, 'filterwarnings = ["error"]', "filterwarnings = []", FILTERS_ON_ONE_LINE
-            ),
-            id="filterwarnings emptied",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                '    "error",',
-                '    "error",\n    "ignore::DeprecationWarning",',
-                FILTERS_ON_LINES,
-            ),
-            id="ignore filter added",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                '    "error",',
-                "    \"error\",\n    'ignore:function ham\\(\\) is deprecated:DeprecationWarning',",
-                FILTERS_ON_LINES,
-            ),
-            id="single-quoted ignore filter added",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'filterwarnings = ["error"]',
-                'filterwarnings = ["error", "default::UserWarning"]',
-                FILTERS_ON_ONE_LINE,
-            ),
-            id="filter that shows warnings, beside the error filter",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'addopts = "-v"',
-                'addopts = "-v -W ignore::DeprecationWarning"',
-                SETTINGS,
-            ),
-            id="warning filter in addopts",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = ["-v", "-W", "ignore"]', SETTINGS),
-            id="warning filter in addopts, as list items",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = "-v -Wignore"', SETTINGS),
-            id="warning filter in addopts, glued to its -W",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT,
-                '    "error",',
-                f'    "error",\n    "ignore::DeprecationWarning",  # The SDK warns on import. {TRIED}',
-                FILTERS_ON_LINES,
-            ),
-            id="ignore filter added, reason on its line",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT,
-                '    "error",\n',
-                f"    # The suite checks each warning with pytest.warns. {TRIED}\n",
-                FILTERS_ON_LINES,
-            ),
-            id="error filter removed, reason where it was",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '    "error",',
-                '    "error",\n    "error::UserWarning",',
-                FILTERS_ON_LINES,
-            ),
-            id="error filter for a category added",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '    "error",',
-                "    \"error\",\n    'error::UserWarning',",
-                FILTERS_ON_LINES,
-            ),
-            id="single-quoted error filter added",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '    "ignore::DeprecationWarning",\n',
-                "",
-                '[tool.pytest.ini_options]\nfilterwarnings = [\n    "error",\n    "ignore::DeprecationWarning",\n]\n',
-            ),
-            id="ignore filter removed",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                'filterwarnings = ["error"]',
-                'filterwarnings = [\n    "error",\n]',
-                FILTERS_ON_ONE_LINE,
-            ),
-            id="error filter kept as its list grows into lines",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT, 'addopts = "-v"', 'addopts = "-v -W error::UserWarning"', SETTINGS
-            ),
-            id="error filter in addopts",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(PYPROJECT, 'addopts = "-v"', 'addopts = ["-v", "-W", "error"]', SETTINGS),
-            id="error filter in addopts, as list items",
-        ),
-        # pyproject.toml: in a ruff config that extends another, select replaces the base's rules.
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'extend-select = ["B"]',
-                'extend-select = ["B"]\nselect = ["F"]',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="select in a config that extends a base",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'extend-select = ["B"]',
-                'extend-select = ["B"]\nselect = [\n    "F",\n]',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="multi-line select there",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'extend = "ruff.base.toml"',
-                'extend = "ruff.base.toml"\nselect = ["F"]',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="select under [tool.ruff] there",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT,
-                'extend-select = ["B"]',
-                f'extend-select = ["B"]\nselect = ["F"]  # F: this tool keeps only Pyflakes. {TRIED}',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="select there with a reason",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                'extend-select = ["B"]',
-                'extend-select = ["B", "ANN"]',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="extend-select there",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '    "F",',
-                '    "F",\n    "E",',
-                '[tool.ruff]\nextend = "ruff.base.toml"\n\n[tool.ruff.lint]\nselect = [\n    "F",\n]\n',
-            ),
-            id="an item added to a select there",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                "ignore = []",
-                'select = ["F"]\nignore = []',
-                "[tool.ruff.lint]\nignore = []\n",
-            ),
-            id="select in a config that extends nothing",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PYPROJECT, 'extend = "ruff.base.toml"\n', "", RUFF_EXTENDING_A_BASE),
-            id="ruff extend removed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, 'extend = "ruff.base.toml"', 'extend = "lax.toml"', RUFF_EXTENDING_A_BASE
-            ),
-            id="ruff extend pointed elsewhere",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT, 'extends = "basedpyright.base.json"\n', "", PYRIGHT_EXTENDING_A_BASE
-            ),
-            id="basedpyright extends removed",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PYPROJECT,
-                'extend = "ruff.base.toml"\n',
-                f"# This tool keeps its own rule list. {TRIED}\n",
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="ruff extend removed, reason where it was",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                '[tool.ruff]\nextend = "ruff.base.toml"',
-                '[tool.ruff]\nline-length = 100\nextend = "ruff.base.toml"',
-                RUFF_EXTENDING_A_BASE,
-            ),
-            id="ruff extend kept as its section grows",
-        ),
-        # pyproject.toml: tomllib reads each value whole, whatever lines it spans.
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT, '    "-v",', '    "-v",\n    "-W",\n    "error",', ADDOPTS_ON_LINES
-            ),
-            id="-W alone on its line, with the error filter on the next",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                'ignore = ["E501", "E712"]',
-                'ignore = [\n    "E501",\n    "E712",\n]',
-                '[tool.ruff.lint]\nignore = ["E501", "E712"]\n',
-            ),
-            id="an ignore list split over lines",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PYPROJECT,
-                'ignore = ["E501", "E712"]',
-                'ignore = ["E712", "E501"]',
-                '[tool.ruff.lint]\nignore = ["E501", "E712"]\n',
-            ),
-            id="an ignore list reordered",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                "line-length = 100",
-                'line-length = 100\nlint.ignore = ["E501"]',
-                "[tool.ruff]\nline-length = 100\n",
-            ),
-            id="ignore set with a dotted key",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PYPROJECT,
-                'name = "x"',
-                'name = "x"\n\n[tool]\nruff.lint.ignore = ["E501"]',
-                '[project]\nname = "x"\n',
-            ),
-            id="ignore set with a dotted key under [tool]",
-        ),
-        # The pre-commit files.
-        pytest.param(
-            STOP,
-            edit_call(
-                PRE_COMMIT, "      - id: ruff", "      - id: ruff\n        exclude: ^tests/", HOOKS
-            ),
-            id="pre-commit exclude added",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PRE_COMMIT, "      - id: bandit\n", "", HOOKS),
-            id="pre-commit hook removed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(PRE_COMMIT, 'args: ["-ll"]', 'args: ["-ll", "--skip", "B101"]', HOOKS),
-            id="bandit skip arg",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                PRE_COMMIT,
-                "      - id: ruff",
-                f"      - id: ruff\n        # The tests hold generated code.\n        # {TRIED}\n        exclude: ^tests/",
-                HOOKS,
-            ),
-            id="pre-commit exclude, reason above",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PRE_COMMIT, "      - id: ruff", "      - id: ruff\n      - id: check-json", HOOKS
-            ),
-            id="pre-commit hook added",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                PRE_COMMIT,
-                "      - id: ruff",
-                "      - id: ruff\n      - id: check-json\n        files: ^app/\n        exclude: ^app/generated/",
-                HOOKS,
-            ),
-            id="pre-commit hook added with its files",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PRE_COMMIT,
-                '        args: ["-ll"]',
-                '        args: ["-ll"]\n      - id: check-json\nexclude: ^generated/',
-                HOOKS,
-            ),
-            id="top-level exclude below an added hook",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                PRE_COMMIT,
-                "entry: uv run pre-commit run --config",
-                "entry: uv run pre-commit run ruff-check --config",
-                TEMPLATE_HOOKS,
-            ),
-            id="template-hooks entry changed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call("pre-commit.base.yaml", "      - id: bandit\n", "", HOOKS),
-            id="template hook removed from pre-commit.base.yaml",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                "pre-commit.base.yaml",
-                '      - id: bandit\n        args: ["-ll"]\n',
-                f"      # bandit runs in CI only. {TRIED}\n",
-                HOOKS,
-            ),
-            id="template hook removed, reason added",
-        ),
-        # The Makefile.
-        pytest.param(
-            SILENT,
-            edit_call(
-                MAKEFILE,
-                "\tuv run ruff check app\n",
-                "\tuv run ruff check app tests\n",
-                LINT_AND_GATE,
-            ),
-            id="lint widened to tests",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                MAKEFILE,
-                "gate: lint-check typecheck security test",
-                "gate: lint-check typecheck test",
-                LINT_AND_GATE,
-            ),
-            id="gate leg dropped",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                MAKEFILE,
-                "gate: lint-check typecheck security test",
-                "gate: lint-check typecheck security test docs",
-                LINT_AND_GATE,
-            ),
-            id="gate leg added",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                MAKEFILE,
-                "\tuv run ruff check app\n\tuv run ruff format --check app\n",
-                "",
-                LINT_AND_GATE,
-            ),
-            id="lint line removed",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                MAKEFILE,
-                "\tuv run ruff check app\n",
-                "\tuv run ruff check app || true\n",
-                LINT_AND_GATE,
-            ),
-            id="errors ignored",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                MAKEFILE,
-                "gate: lint-check typecheck security test",
-                f"# The gate runs bandit in CI only. {TRIED}\ngate: lint-check typecheck test",
-                LINT_AND_GATE,
-            ),
-            id="gate leg dropped, reason above",
-        ),
-        pytest.param(
-            REMIND,
-            edit_call(
-                MAKEFILE,
-                "\tuv run ruff check app\n",
-                f"# Lint only warns here. {TRIED}\n\tuv run ruff check app || true\n",
-                LINT_AND_GATE,
-            ),
-            id="errors ignored, reason above",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(
-                MAKEFILE, "\tuv run ruff check app\n", "\t-uv run ruff check app\n", LINT_AND_GATE
-            ),
-            id="a check's errors ignored with the - prefix",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\ncheck-all:\n\t-$(MAKE) e2e\n"),
-            id="a make target's errors ignored with the - prefix",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\nclean:\n\t-rm -r .cache\n"),
-            id="a cleanup's errors ignored with the - prefix",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\nclean:\n\trm -r .cache || true\n"
-            ),
-            id="a cleanup's errors ignored with || true",
-        ),
-        pytest.param(
-            STOP,
-            edit_call(MAKEFILE, "\tuv run jscpd .\n", "", DUPLICATION),
-            id="jscpd line removed",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(MAKEFILE, "\tuv run jscpd .\n", "\tuv run jscpd . scripts\n", DUPLICATION),
-            id="jscpd line kept, scan widened",
-        ),
-        # CI workflows are not checked: the owner reviews them in the PR.
-        pytest.param(
-            SILENT,
-            edit_call(
-                ".github/workflows/gate.yaml",
-                "uv run pytest tests/ --cov",
-                "uv run pytest tests/ --cov || true",
-                "      - run: uv run pytest tests/ --cov\n",
-            ),
-            id="gate.yaml loosened",
-        ),
-        pytest.param(
-            SILENT,
-            edit_call(
-                ".github/workflows/build.yaml",
-                "uv run pytest",
-                "uv run pytest || true",
-                "      - run: uv run pytest\n",
-            ),
-            id="other workflow loosened",
-        ),
-    ],
+    ),
 )
-def test_answer(want: str, edit: Edit) -> None:
-    assert answer(edit) == want
+def test_a_setting_in_pyproject(want: str, old: str, new: str) -> None:
+    assert answer(edit_call(PYPROJECT, old, new, SETTINGS)) == want
 
 
 @pytest.mark.parametrize(
-    "edit",
-    [
-        pytest.param(
-            edit_call(
-                MAKEFILE, conflict("gate: lint test", "gate: lint test own"), "gate: lint test own"
-            ),
-            id="a gate line resolved to the side that keeps every check",
+    ("want", "reason"),
+    cases(
+        ("per-file-ignores entry", STOP, ""),
+        (
+            "per-file-ignores reason with no Tried sentence",
+            STOP,
+            "# E501: the fixtures hold long URLs.\n",
         ),
-        pytest.param(
-            edit_call(
-                MAKEFILE,
-                conflict("\tuv run pytest tests/own", "\tuv run pytest tests/own -x"),
-                "\tuv run pytest tests/own -x",
-            ),
-            id="a recipe line resolved to the side that keeps every check",
+        (
+            "per-file-ignores reason above the entry",
+            REMIND,
+            f"# E501: the fixtures hold long URLs.\n# {TRIED}\n",
         ),
-        pytest.param(
-            edit_call(
-                PRE_COMMIT,
-                conflict("      - id: ruff", "      - id: ruff-check"),
-                "      - id: ruff-check",
-            ),
-            id="a pre-commit hook resolved to the side that keeps every check",
-        ),
-        pytest.param(
-            edit_call(
-                PYPROJECT,
-                CONFLICTING_INCLUDES,
-                'include = ["app", "tests"]',
-                f"[tool.basedpyright]\n{CONFLICTING_INCLUDES}\n",
-            ),
-            id="a pyproject.toml setting resolved to one side",
-        ),
-        pytest.param(
-            edit_call(
-                PYPROJECT,
-                OURS_WITH_INCLUDE,
-                "",
-                f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}>>>>>>> branch\n",
-            ),
-            id="a pyproject.toml setting dropped by taking the side that gives its reason",
-        ),
-        pytest.param(
-            edit_call(
-                PYPROJECT,
-                OURS_WITH_INCLUDE,
-                "",
-                f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}",
-            ),
-            id="that setting dropped after an earlier edit took out the closing marker",
-        ),
-    ],
+    ),
 )
-def test_a_conflict_resolved_one_edit_at_a_time_goes_on(edit: Edit) -> None:
+def test_a_per_file_ignores_entry_in_pyproject(want: str, reason: str) -> None:
+    new = f'[tool.ruff.lint.per-file-ignores]\n{reason}"tests/**" = ["E501"]\n\n[tool.basedpyright]'
+    assert answer(edit_call(PYPROJECT, "[tool.basedpyright]", new, SETTINGS)) == want
+
+
+@pytest.mark.parametrize("mode", LOWER_TYPE_CHECKING_MODES)
+def test_a_lower_type_check_mode_stops(mode: str) -> None:
+    lowered = f'typeCheckingMode = "{mode}"'
+    edit = edit_call(PYPROJECT, 'typeCheckingMode = "recommended"', lowered, SETTINGS)
+    assert answer(edit) == STOP
+
+
+@pytest.mark.parametrize(
+    ("want", "new"),
+    cases(
+        ("pytest deselect", STOP, 'addopts = "-v --deselect tests/test_x.py::test_y"'),
+        ("pytest plugin turned off, glued to its -p", STOP, 'addopts = "-v -pno:warnings"'),
+        ("pytest plugin turned off, as list items", STOP, 'addopts = ["-v", "-p", "no:warnings"]'),
+        ("tests selected by name, as list items", STOP, "addopts = ['-v', '-k', 'smoke']"),
+        (
+            "tests selected by name, at the start of a multi-line string's line",
+            STOP,
+            'addopts = """\n-k smoke\n"""',
+        ),
+        ("tests selected by mark", STOP, "addopts = \"-v -m 'not slow'\""),
+        ("tests selected by mark, as list items", STOP, 'addopts = ["-v", "-m", "not slow"]'),
+        ("tests selected by mark, glued to its -m", STOP, 'addopts = "-v -mslow"'),
+        (
+            "tests selected by mark, reason above",
+            REMIND,
+            f"# The nightly job runs the slow tests. {TRIED}\naddopts = \"-v -m 'not slow'\"",
+        ),
+        ("report chars that hold m", SILENT, 'addopts = "-v -rm"'),
+        ("pytest option that tightens", SILENT, 'addopts = ["-v", "--strict-markers"]'),
+        # A warning filter other than error lets a warning pass the tests.
+        ("warning filter in addopts", STOP, 'addopts = "-v -W ignore::DeprecationWarning"'),
+        ("warning filter in addopts, as list items", STOP, 'addopts = ["-v", "-W", "ignore"]'),
+        ("warning filter in addopts, glued to its -W", STOP, 'addopts = "-v -Wignore"'),
+        ("error filter in addopts", SILENT, 'addopts = "-v -W error::UserWarning"'),
+        ("error filter in addopts, as list items", SILENT, 'addopts = ["-v", "-W", "error"]'),
+    ),
+)
+def test_the_pytest_addopts_line_in_pyproject(want: str, new: str) -> None:
+    assert answer(edit_call(PYPROJECT, 'addopts = "-v"', new, SETTINGS)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "items"),
+    cases(
+        (
+            "pytest deselect=, in a multi-line addopts",
+            STOP,
+            '    "--deselect=tests/test_x.py::test_y",',
+        ),
+        (
+            "pytest plugin turned off, in a multi-line addopts",
+            STOP,
+            '    "-p",\n    "no:warnings",',
+        ),
+        (
+            "-W alone on its line, with the error filter on the next",
+            SILENT,
+            '    "-W",\n    "error",',
+        ),
+    ),
+)
+def test_items_added_to_a_multi_line_addopts(want: str, items: str) -> None:
+    verbose = '    "-v",'
+    assert answer(edit_call(PYPROJECT, verbose, f"{verbose}\n{items}", ADDOPTS_ON_LINES)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "line"),
+    cases(
+        ("ignore filter added", STOP, '    "ignore::DeprecationWarning",'),
+        (
+            "single-quoted ignore filter added",
+            STOP,
+            "    'ignore:function ham\\(\\) is deprecated:DeprecationWarning',",
+        ),
+        (
+            "ignore filter added, reason on its line",
+            REMIND,
+            f'    "ignore::DeprecationWarning",  # The SDK warns on import. {TRIED}',
+        ),
+        ("error filter for a category added", SILENT, '    "error::UserWarning",'),
+        ("single-quoted error filter added", SILENT, "    'error::UserWarning',"),
+    ),
+)
+def test_a_filter_added_below_the_error_filter(want: str, line: str) -> None:
+    error = '    "error",'
+    assert answer(edit_call(PYPROJECT, error, f"{error}\n{line}", FILTERS_ON_LINES)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "new"),
+    cases(
+        ("error filter removed", STOP, ""),
+        (
+            "error filter removed, reason where it was",
+            REMIND,
+            f"    # The suite checks each warning with pytest.warns. {TRIED}\n",
+        ),
+    ),
+)
+def test_the_error_filter_removed(want: str, new: str) -> None:
+    assert answer(edit_call(PYPROJECT, '    "error",\n', new, FILTERS_ON_LINES)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "old", "new"),
+    cases(
+        ("filterwarnings line removed", STOP, 'filterwarnings = ["error"]\n', ""),
+        ("filterwarnings emptied", STOP, 'filterwarnings = ["error"]', "filterwarnings = []"),
+        (
+            "filter that shows warnings, beside the error filter",
+            STOP,
+            'filterwarnings = ["error"]',
+            'filterwarnings = ["error", "default::UserWarning"]',
+        ),
+        (
+            "error filter kept as its list grows into lines",
+            SILENT,
+            'filterwarnings = ["error"]',
+            'filterwarnings = [\n    "error",\n]',
+        ),
+    ),
+)
+def test_a_filterwarnings_on_one_line_edited(want: str, old: str, new: str) -> None:
+    assert answer(edit_call(PYPROJECT, old, new, FILTERS_ON_ONE_LINE)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "old", "new"),
+    cases(
+        # Here select replaces the base's whole rule list.
+        (
+            "select in a config that extends a base",
+            STOP,
+            'extend-select = ["B"]',
+            'extend-select = ["B"]\nselect = ["F"]',
+        ),
+        (
+            "multi-line select there",
+            STOP,
+            'extend-select = ["B"]',
+            'extend-select = ["B"]\nselect = [\n    "F",\n]',
+        ),
+        (
+            "select under [tool.ruff] there",
+            STOP,
+            'extend = "ruff.base.toml"',
+            'extend = "ruff.base.toml"\nselect = ["F"]',
+        ),
+        (
+            "select there with a reason",
+            REMIND,
+            'extend-select = ["B"]',
+            f'extend-select = ["B"]\nselect = ["F"]  # F: this tool keeps only Pyflakes. {TRIED}',
+        ),
+        ("extend-select there", SILENT, 'extend-select = ["B"]', 'extend-select = ["B", "ANN"]'),
+        ("ruff extend removed", STOP, 'extend = "ruff.base.toml"\n', ""),
+        ("ruff extend pointed elsewhere", STOP, 'extend = "ruff.base.toml"', 'extend = "lax.toml"'),
+        (
+            "ruff extend removed, reason where it was",
+            REMIND,
+            'extend = "ruff.base.toml"\n',
+            f"# This tool keeps its own rule list. {TRIED}\n",
+        ),
+        (
+            "ruff extend kept as its section grows",
+            SILENT,
+            '[tool.ruff]\nextend = "ruff.base.toml"',
+            '[tool.ruff]\nline-length = 100\nextend = "ruff.base.toml"',
+        ),
+    ),
+)
+def test_a_ruff_config_that_extends_a_base(want: str, old: str, new: str) -> None:
+    assert answer(edit_call(PYPROJECT, old, new, RUFF_EXTENDING_A_BASE)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "old", "new", "file"),
+    cases(
+        (
+            "an item added to a select there",
+            SILENT,
+            '    "F",',
+            '    "F",\n    "E",',
+            '[tool.ruff]\nextend = "ruff.base.toml"\n\n[tool.ruff.lint]\nselect = [\n    "F",\n]\n',
+        ),
+        (
+            "select in a config that extends nothing",
+            SILENT,
+            "ignore = []",
+            'select = ["F"]\nignore = []',
+            "[tool.ruff.lint]\nignore = []\n",
+        ),
+        (
+            "basedpyright extends removed",
+            STOP,
+            'extends = "basedpyright.base.json"\n',
+            "",
+            PYRIGHT_EXTENDING_A_BASE,
+        ),
+        (
+            "item added to multi-line ignore",
+            STOP,
+            '    "E501",',
+            '    "E501",\n    "E712",',
+            '[tool.ruff.lint]\nignore = [\n    "E501",\n]\n',
+        ),
+        (
+            "rule removed, its reason only in an old comment",
+            STOP,
+            '    "E",\n',
+            "",
+            f'[tool.ruff.lint]\nselect = [\n    "F",\n    # E: ruff format owns layout. {TRIED}\n    "E",\n]\n',
+        ),
+        (
+            "single-quoted rule removed from select",
+            STOP,
+            "select = ['F', 'E']",
+            "select = ['F']",
+            "[tool.ruff.lint]\nselect = ['F', 'E']\n",
+        ),
+        (
+            "ignore set with a dotted key",
+            STOP,
+            "line-length = 100",
+            'line-length = 100\nlint.ignore = ["E501"]',
+            "[tool.ruff]\nline-length = 100\n",
+        ),
+        (
+            "ignore set with a dotted key under [tool]",
+            STOP,
+            'name = "x"',
+            'name = "x"\n\n[tool]\nruff.lint.ignore = ["E501"]',
+            '[project]\nname = "x"\n',
+        ),
+        (
+            "ignore filter removed",
+            SILENT,
+            '    "ignore::DeprecationWarning",\n',
+            "",
+            '[tool.pytest.ini_options]\nfilterwarnings = [\n    "error",\n    "ignore::DeprecationWarning",\n]\n',
+        ),
+    ),
+)
+def test_a_setting_in_a_minimal_pyproject(want: str, old: str, new: str, file: str) -> None:
+    assert answer(edit_call(PYPROJECT, old, new, file)) == want
+
+
+def test_a_report_level_dropped_from_one_of_two_environments_stops() -> None:
+    level = 'reportMissingImports = "error"'
+    environments = (
+        f'[[tool.basedpyright.executionEnvironments]]\nroot = "app"\n{level}\n\n'
+        f'[[tool.basedpyright.executionEnvironments]]\nroot = "tests"\n{level}\n'
+    )
+    edit = edit_call(PYPROJECT, f'root = "tests"\n{level}\n', 'root = "tests"\n', environments)
+    assert answer(edit) == STOP
+
+
+@pytest.mark.parametrize(
+    "new",
+    cases(
+        ("an ignore list split over lines", 'ignore = [\n    "E501",\n    "E712",\n]'),
+        ("an ignore list reordered", 'ignore = ["E712", "E501"]'),
+    ),
+)
+def test_an_ignore_list_rewritten_with_the_same_rules_goes_on(new: str) -> None:
+    ignore = 'ignore = ["E501", "E712"]'
+    assert answer(edit_call(PYPROJECT, ignore, new, f"[tool.ruff.lint]\n{ignore}\n")) == SILENT
+
+
+@pytest.mark.parametrize(
+    ("want", "lines"),
+    cases(
+        ("pre-commit exclude added", STOP, "        exclude: ^tests/"),
+        (
+            "pre-commit exclude, reason above",
+            REMIND,
+            f"        # The tests hold generated code.\n        # {TRIED}\n"
+            "        exclude: ^tests/",
+        ),
+        ("pre-commit hook added", SILENT, "      - id: check-json"),
+        (
+            "pre-commit hook added with its files",
+            SILENT,
+            "      - id: check-json\n        files: ^app/\n        exclude: ^app/generated/",
+        ),
+    ),
+)
+def test_lines_added_below_the_ruff_hook(want: str, lines: str) -> None:
+    ruff = "      - id: ruff"
+    assert answer(edit_call(PRE_COMMIT, ruff, f"{ruff}\n{lines}", HOOKS)) == want
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    cases(
+        ("pre-commit hook removed", "      - id: bandit\n", ""),
+        ("bandit skip arg", 'args: ["-ll"]', 'args: ["-ll", "--skip", "B101"]'),
+        (
+            "top-level exclude below an added hook",
+            '        args: ["-ll"]',
+            '        args: ["-ll"]\n      - id: check-json\nexclude: ^generated/',
+        ),
+    ),
+)
+def test_a_pre_commit_check_switched_off_stops(old: str, new: str) -> None:
+    assert answer(edit_call(PRE_COMMIT, old, new, HOOKS)) == STOP
+
+
+@pytest.mark.parametrize(
+    ("want", "rel", "old", "new", "file"),
+    cases(
+        (
+            "template-hooks entry changed",
+            STOP,
+            PRE_COMMIT,
+            "entry: uv run pre-commit run --config",
+            "entry: uv run pre-commit run ruff-check --config",
+            TEMPLATE_HOOKS,
+        ),
+        (
+            "template hook removed from pre-commit.base.yaml",
+            STOP,
+            "pre-commit.base.yaml",
+            "      - id: bandit\n",
+            "",
+            HOOKS,
+        ),
+        (
+            "template hook removed, reason added",
+            REMIND,
+            "pre-commit.base.yaml",
+            '      - id: bandit\n        args: ["-ll"]\n',
+            f"      # bandit runs in CI only. {TRIED}\n",
+            HOOKS,
+        ),
+    ),
+)
+def test_a_template_hook_edited(want: str, rel: str, old: str, new: str, file: str) -> None:
+    assert answer(edit_call(rel, old, new, file)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "new"),
+    cases(
+        ("gate leg dropped", STOP, "gate: lint-check typecheck test"),
+        ("gate leg added", SILENT, "gate: lint-check typecheck security test docs"),
+        (
+            "gate leg dropped, reason above",
+            REMIND,
+            f"# The gate runs bandit in CI only. {TRIED}\ngate: lint-check typecheck test",
+        ),
+    ),
+)
+def test_the_gate_target_rewritten(want: str, new: str) -> None:
+    gate = "gate: lint-check typecheck security test"
+    assert answer(edit_call(MAKEFILE, gate, new, LINT_AND_GATE)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "new"),
+    cases(
+        ("lint widened to tests", SILENT, "\tuv run ruff check app tests\n"),
+        ("errors ignored", STOP, "\tuv run ruff check app || true\n"),
+        (
+            "errors ignored, reason above",
+            REMIND,
+            f"# Lint only warns here. {TRIED}\n\tuv run ruff check app || true\n",
+        ),
+        ("a check's errors ignored with the - prefix", STOP, "\t-uv run ruff check app\n"),
+    ),
+)
+def test_the_ruff_check_recipe_line_rewritten(want: str, new: str) -> None:
+    assert answer(edit_call(MAKEFILE, "\tuv run ruff check app\n", new, LINT_AND_GATE)) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "target"),
+    cases(
+        ("a make target's errors ignored with the - prefix", STOP, "check-all:\n\t-$(MAKE) e2e\n"),
+        ("a cleanup's errors ignored with the - prefix", SILENT, "clean:\n\t-rm -r .cache\n"),
+        ("a cleanup's errors ignored with || true", SILENT, "clean:\n\trm -r .cache || true\n"),
+    ),
+)
+def test_a_target_added_to_the_makefile(want: str, target: str) -> None:
+    assert answer(edit_call(MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\n{target}")) == want
+
+
+@pytest.mark.parametrize(
+    ("want", "old", "new", "file"),
+    cases(
+        (
+            "lint line removed",
+            STOP,
+            "\tuv run ruff check app\n\tuv run ruff format --check app\n",
+            "",
+            LINT_AND_GATE,
+        ),
+        ("jscpd line removed", STOP, "\tuv run jscpd .\n", "", DUPLICATION),
+        (
+            "jscpd line kept, scan widened",
+            SILENT,
+            "\tuv run jscpd .\n",
+            "\tuv run jscpd . scripts\n",
+            DUPLICATION,
+        ),
+    ),
+)
+def test_a_recipe_line_that_runs_a_check_removed(want: str, old: str, new: str, file: str) -> None:
+    assert answer(edit_call(MAKEFILE, old, new, file)) == want
+
+
+@pytest.mark.parametrize(
+    ("rel", "command"),
+    cases(
+        # The owner reviews CI workflows in the PR.
+        ("gate.yaml loosened", ".github/workflows/gate.yaml", "uv run pytest tests/ --cov"),
+        ("other workflow loosened", ".github/workflows/build.yaml", "uv run pytest"),
+    ),
+)
+def test_a_ci_workflow_is_not_checked(rel: str, command: str) -> None:
+    edit = edit_call(rel, command, f"{command} || true", f"      - run: {command}\n")
     assert answer(edit) == SILENT
+
+
+@pytest.mark.parametrize(
+    ("rel", "ours", "theirs"),
+    cases(
+        (
+            "a gate line resolved to the side that keeps every check",
+            MAKEFILE,
+            "gate: lint test",
+            "gate: lint test own",
+        ),
+        (
+            "a recipe line resolved to the side that keeps every check",
+            MAKEFILE,
+            "\tuv run pytest tests/own",
+            "\tuv run pytest tests/own -x",
+        ),
+        (
+            "a pre-commit hook resolved to the side that keeps every check",
+            PRE_COMMIT,
+            "      - id: ruff",
+            "      - id: ruff-check",
+        ),
+    ),
+)
+def test_a_conflict_resolved_to_one_side_goes_on(rel: str, ours: str, theirs: str) -> None:
+    assert answer(edit_call(rel, conflict(ours, theirs), theirs)) == SILENT
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "file"),
+    cases(
+        (
+            "a pyproject.toml setting resolved to one side",
+            CONFLICTING_INCLUDES,
+            'include = ["app", "tests"]',
+            f"[tool.basedpyright]\n{CONFLICTING_INCLUDES}\n",
+        ),
+        (
+            "a pyproject.toml setting dropped by taking the side that gives its reason",
+            OURS_WITH_INCLUDE,
+            "",
+            f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}>>>>>>> branch\n",
+        ),
+        (
+            "that setting dropped after an earlier edit took out the closing marker",
+            OURS_WITH_INCLUDE,
+            "",
+            f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}",
+        ),
+    ),
+)
+def test_a_pyproject_conflict_resolved_one_edit_at_a_time_goes_on(
+    old: str, new: str, file: str
+) -> None:
+    assert answer(edit_call(PYPROJECT, old, new, file)) == SILENT
 
 
 def test_a_pyproject_that_does_not_parse_after_the_edit_gets_no_finding() -> None:
