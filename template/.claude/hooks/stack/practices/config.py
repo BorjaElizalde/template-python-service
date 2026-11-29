@@ -12,7 +12,8 @@ HOOK_SKIP = re.compile(
 )
 # A line that runs pre-commit, as template-hooks does, runs the template's hooks.
 HOOK_RUN = re.compile(r"^\s*-\s*(id|repo):|pre-commit\s+run", re.IGNORECASE)
-RECIPE_THAT_PASSES_ON_FAILURE = re.compile(r"^\t-|\|\|\s*true|--exit-zero")
+PASSES_ON_FAILURE = re.compile(r"^\t-|\|\|\s*true")
+RUNS_A_CHECK = re.compile(rf"{CHECKERS.pattern}|\$\(MAKE\)|\bmake\b|pre-commit\s+run")
 
 
 def stop(edit: Edit, loosenings: Iterable[Loosening]) -> Iterator[Finding]:
@@ -66,8 +67,10 @@ def narrows_old_checks(edit: Edit, at: int) -> bool:
 def makefile_loosenings(edit: Edit) -> Iterator[Loosening]:
     added = [edit.new[at] for at in sorted(edit.added_at)]
     for at in sorted(edit.added_at):
-        if RECIPE_THAT_PASSES_ON_FAILURE.search(edit.new[at]):
-            yield Loosening(f"added `{short(edit.new[at])}`", (at,))
+        line = edit.new[at]
+        # Only a checker takes --exit-zero, whatever name the line calls it by.
+        if "--exit-zero" in line or (PASSES_ON_FAILURE.search(line) and RUNS_A_CHECK.search(line)):
+            yield Loosening(f"added `{short(line)}`", (at,))
     gate = next((line for line in added if line.startswith("gate:")), "").split(" ")
     for line in removed_lines_to_judge(edit):
         tool = CHECKERS.search(line)

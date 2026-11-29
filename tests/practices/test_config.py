@@ -38,6 +38,10 @@ def conflict(ours: str, theirs: str) -> str:
 
 
 CONFLICTING_INCLUDES = conflict('include = ["app"]', 'include = ["app", "tests"]')
+OURS_WITH_INCLUDE = '<<<<<<< HEAD\ninclude = ["app", "tests"]\n=======\n'
+THEIRS_WITHOUT_INCLUDE = (
+    "# No include, so basedpyright reads every folder. Tried listing them, but one gets missed.\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -784,6 +788,30 @@ CONFLICTING_INCLUDES = conflict('include = ["app"]', 'include = ["app", "tests"]
         ),
         pytest.param(
             STOP,
+            edit_call(
+                MAKEFILE, "\tuv run ruff check app\n", "\t-uv run ruff check app\n", LINT_AND_GATE
+            ),
+            id="a check's errors ignored with the - prefix",
+        ),
+        pytest.param(
+            STOP,
+            edit_call(MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\ncheck-all:\n\t-$(MAKE) e2e\n"),
+            id="a make target's errors ignored with the - prefix",
+        ),
+        pytest.param(
+            SILENT,
+            edit_call(MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\nclean:\n\t-rm -r .cache\n"),
+            id="a cleanup's errors ignored with the - prefix",
+        ),
+        pytest.param(
+            SILENT,
+            edit_call(
+                MAKEFILE, LINT_AND_GATE, f"{LINT_AND_GATE}\nclean:\n\trm -r .cache || true\n"
+            ),
+            id="a cleanup's errors ignored with || true",
+        ),
+        pytest.param(
+            STOP,
             edit_call(MAKEFILE, "\tuv run jscpd .\n", "", DUPLICATION),
             id="jscpd line removed",
         ),
@@ -852,6 +880,24 @@ def test_answer(want: str, edit: Edit) -> None:
                 f"[tool.basedpyright]\n{CONFLICTING_INCLUDES}\n",
             ),
             id="a pyproject.toml setting resolved to one side",
+        ),
+        pytest.param(
+            edit_call(
+                PYPROJECT,
+                OURS_WITH_INCLUDE,
+                "",
+                f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}>>>>>>> branch\n",
+            ),
+            id="a pyproject.toml setting dropped by taking the side that gives its reason",
+        ),
+        pytest.param(
+            edit_call(
+                PYPROJECT,
+                OURS_WITH_INCLUDE,
+                "",
+                f"[tool.basedpyright]\n{OURS_WITH_INCLUDE}{THEIRS_WITHOUT_INCLUDE}",
+            ),
+            id="that setting dropped after an earlier edit took out the closing marker",
         ),
     ],
 )
