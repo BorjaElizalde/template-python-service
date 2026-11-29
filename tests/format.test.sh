@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# From the python-service template: change the template, not this copy.
-# Table-driven regression suite for format.sh, the after-edit hook beside it. Run from any
-# checkout: bash .claude/hooks/stack/format.test.sh
+# Table-driven regression suite for format.sh, the after-edit hook of a project made from this
+# template. Run: bash tests/format.test.sh <project>
 # Expect F = formatted, U = left as written.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HOOK_SOURCE="$1/.claude/hooks/stack/format.sh"
 # The hook runs from a copy in a throwaway project whose only tool is ruff, so the cases never
-# depend on this project.
+# depend on the tested project's own settings.
 PROJECT="$(mktemp -d)"; TREE="$(mktemp -d)"; OTHER="$(mktemp -d)"; NOGIT="$(mktemp -d)"
 trap 'rm -rf "$PROJECT" "$TREE" "$OTHER" "$NOGIT"' EXIT
 mkdir -p "$PROJECT/.claude/hooks/stack"
-cp "$HERE/format.sh" "$PROJECT/.claude/hooks/stack/"
+cp "$HOOK_SOURCE" "$PROJECT/.claude/hooks/stack/"
 HOOK="$PROJECT/.claude/hooks/stack/format.sh"
 printf '[dependency-groups]\ndev = ["ruff"]\n' >"$PROJECT/pyproject.toml"
 git -C "$PROJECT" init -q
