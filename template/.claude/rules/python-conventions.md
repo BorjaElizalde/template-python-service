@@ -57,6 +57,12 @@ paths:
   point
 - Before adding a shared symbol, check its established owner, and extend the owner instead of
   creating a parallel definition
+- Each `def` is at module level or in a class body, never inside another function: a function
+  inside another makes the outer one hold two tasks, and can read the outer one's variables
+  without taking them as parameters. The one exception is a test's fake that records into the
+  test's own variables, since only a function defined inside the test can reach them: for
+  example, a fake that the test passes to `monkeypatch` and that appends each call to a list the
+  test then checks
 
 ## Module Imports
 - Importing a module must not execute work: modules define and export, nothing runs
