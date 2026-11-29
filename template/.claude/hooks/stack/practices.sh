@@ -8,4 +8,4 @@
 # out the site module, so no installed package reaches the checks.
 HERE="$(dirname "$0")"
 PYTHON="$(awk -F"[\"']" '/^requires-python *=/ { print $2; exit }' "$HERE/../../../pyproject.toml")"
-exec uv run --no-project --python "$PYTHON" python -S "$HERE/practices"
+exec uv run --no-project --python "$PYTHON" python -S "$HERE/practices/main.py"
