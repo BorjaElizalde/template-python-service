@@ -3,15 +3,18 @@
 # The task lifecycle: one issue, one worktree, one session.
 set -euo pipefail
 
-usage="usage: task.sh start <issue> [type] | finish <issue> | park <issue> <reason> | plan <issue> <file> | cleanup | status | on-session-start | point-memory"
+usage="usage: task.sh start <issue> [type] | finish <issue> | park <issue> <reason> | plan <issue> <file> | cleanup | status | mark [<issue> 🟢|💬]... | reply | bar | on-session-start | point-memory"
 
 CALLER=$(pwd -P)
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHECKOUT=$(pwd -P)
-# Worktree paths resolve from the main checkout, the first entry git lists, even when this runs in
-# a worktree. Its folder name names this repository's worktree inside each issue's folder, so a
-# cross-repository task's worktrees sit side by side.
-MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+# Worktree paths resolve from the main checkout, even when this runs in a worktree. Its folder name
+# names this repository's worktree inside each issue's folder, so a cross-repository task's
+# worktrees sit side by side. git lists a submodule's git data folder as its main worktree, and only
+# that folder's core.worktree names the main checkout; a normal repository's .git names none.
+COMMON_DIR=$(git rev-parse --path-format=absolute --git-common-dir)
+MAIN=$(git -C "$COMMON_DIR" rev-parse --show-toplevel 2>/dev/null) ||
+	MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 REPO_NAME=$(basename "$MAIN")
 cd "$MAIN"
 # The render's answers: KEY=VALUE lines, with no code in them to check. Tried pointing shellcheck
@@ -51,21 +54,23 @@ park() {
 	echo "✓ issue $1 parked: $2"
 }
 
-# The two lines that open an issue's plan comment. The second says whose words they are: the
-# session posts under the owner's account.
 PLAN_HEADING='## Plan'
-PLAN_AUTHOR='_The design this task builds. Its session chose it and keeps it current here; it is not a decision of the owner._'
+
+# The URLs of the plan comments of the issue whose JSON is on stdin, oldest first.
+plan_urls() {
+	jq -r --arg heading "$PLAN_HEADING" '.comments[] | select(.body | startswith($heading + "\n")) | .url'
+}
 
 # plan <issue> <file>: an issue holds one plan, so a run that finds the comment under PLAN_HEADING
 # gives it the file's text and posts none. Every run pins it: GitHub keeps one pinned comment per
 # issue, and a pin on a pinned comment changes nothing. A comment's URL ends in the id the REST API
 # knows it by.
 plan() {
-	local text body comments url
+	local text body url
 	text=$(cd "$CALLER" && cat "$2")
-	body=$PLAN_HEADING$'\n\n'$PLAN_AUTHOR$'\n\n'$text
-	comments=$(gh issue view "$1" -R "$ISSUES_REPO" --json comments)
-	if url=$(jq -re --arg heading "$PLAN_HEADING" '[.comments[] | select(.body | startswith($heading + "\n")) | .url] | last // empty' <<<"$comments"); then
+	body=$PLAN_HEADING$'\n\n'$text
+	url=$(gh issue view "$1" -R "$ISSUES_REPO" --json comments | plan_urls | tail -n 1)
+	if [ -n "$url" ]; then
 		gh api -X PATCH "repos/$ISSUES_REPO/issues/comments/${url##*-}" -f body="$body" >/dev/null
 	else
 		url=$(gh issue comment "$1" -R "$ISSUES_REPO" --body "$body")
@@ -119,12 +124,25 @@ session_line() {
 }
 
 # autoMemoryDirectory takes only an absolute or ~/ path, so the main checkout's gitignored local
-# settings point Claude at its committed store: a worktree's session reads those, not its own.
+# settings point its own session at its committed store; a task session gets it at launch.
 point_memory() {
 	local checkout=$1 settings=$1/.claude/settings.local.json
 	[ -f "$settings" ] || printf '{}\n' >"$settings"
 	jq --arg dir "$checkout/.claude/memory" '.autoMemoryDirectory = $dir' "$settings" >"$settings.tmp"
 	mv "$settings.tmp" "$settings"
+}
+
+# The settings of a session in mode $1. An execution session's Stop hook sends it back to work when
+# it ends its turn on a question; a design session asks the owner, so it drops the hook. In a
+# submodule's worktree, Claude Code reads the worktree's local settings, not the main checkout's,
+# so the memory store goes here. claude --settings takes one file or JSON string, so the project's
+# own settings join these the way Claude Code joins its settings files: lists add up, and the
+# project's other values win.
+session_settings() {
+	jq -c --arg mode "$1" --arg memory "$MAIN/.claude/memory" --slurpfile project "$MAIN/.claude/settings.project.json" '
+		def merge($other): reduce ($other | to_entries[]) as {key: $key, value: $value} (.;
+			.[$key] |= if type == "object" then merge($value) elif type == "array" then . + $value else $value end);
+		.autoMemoryDirectory = $memory | if $mode == "design" then del(.hooks.Stop) end | merge($project[0])' "$MAIN/.claude/skills/task/session/settings.json"
 }
 
 # launch_command <name> <issue> <mode> [--continue]: the command that runs a task's session.
@@ -137,15 +155,12 @@ launch_command() {
 	if orchestrator=$(jq -re --argjson pid "${CLAUDE_PID:-0}" 'first(.[] | select(.pid == $pid) | .name)' <<<"$SESSIONS"); then
 		first+=" Your orchestrator, the session that started this task, is \`$orchestrator\`."
 	fi
-	settings=$files/settings.json
+	# Its own line, so that a failed join stops the start: claude ignores an empty --settings.
+	settings=$(session_settings "$3")
 	# Every session has its permission prompts denied, and AskUserQuestion goes through one, so no
-	# session gets the tool. An execution session's Stop hook sends it back to work when it ends its
-	# turn on a question. A design session asks the owner, so it drops the hook: claude --settings
-	# takes one file or JSON string, so it gets the settings less the hook as JSON.
-	if [ "$3" = design ]; then settings=$(jq -c 'del(.hooks.Stop)' "$settings"); fi
-	# claude takes one appended system prompt, so the command joins the words both modes share and
-	# the mode's own. The first prompt comes after -n: --disallowed-tools takes every value up to the
-	# next option.
+	# session gets the tool. claude takes one appended system prompt, so the command joins the words
+	# both modes share and the mode's own. The first prompt comes after -n: --disallowed-tools takes
+	# every value up to the next option.
 	command="exec claude ${4:+$4 }--settings $(printf %q "$settings")"
 	command+=" --append-system-prompt \"\$(cat $(printf %q "$files/prompt.md") $(printf %q "$files/$3.md"))\""
 	command+=" --disallowed-tools AskUserQuestion -n $(printf %q "$1") $(printf %q "$first")"
@@ -316,15 +331,21 @@ pr_line() {
 			end'
 }
 
-transcript_age() {
+# The time a session in folder $1 last wrote, in seconds since the epoch.
+last_write() {
 	local transcript newest=
 	# Any file is newer than no file. In a folder with no transcript, the pattern stays as it is and
 	# names no file.
 	for transcript in "$(transcript_dir "$1")"/*.jsonl; do
 		if [ "$transcript" -nt "$newest" ]; then newest=$transcript; fi
 	done
-	[ -n "$newest" ] || return 0
-	echo $(($(date +%s) - $(date -r "$newest" +%s)))
+	[ -z "$newest" ] || date -r "$newest" +%s
+}
+
+transcript_age() {
+	local written
+	written=$(last_write "$1")
+	[ -z "$written" ] || echo $(($(date +%s) - written))
 }
 
 active_line() {
@@ -392,6 +413,149 @@ task_lines() {
 	done
 }
 
+pull_develop() {
+	local missing refusal
+	git fetch origin develop -q
+	missing=$(git rev-list --count HEAD..origin/develop)
+	[ "$missing" -gt 0 ] || return 0
+	refusal=$(fast_forward_develop 2>&1) ||
+		echo "The main checkout lacks origin/develop's newest commits ($missing): $refusal"
+}
+
+# The merge's options make git refuse to overwrite any uncommitted, untracked or ignored file.
+fast_forward_develop() {
+	local branch
+	branch=$(git branch --show-current)
+	if [ "$branch" = develop ]; then
+		git merge --ff-only --no-overwrite-ignore --no-autostash -q origin/develop
+	else
+		# The merge would move another branch to develop.
+		echo "it is on ${branch:-no branch}, not on develop"
+		return 1
+	fi
+}
+
+# The marks, in the order the bar and the table list them: a PR ready for the owner to merge, a
+# session that waits for the owner's answer, a task stalled, whose next move is the main session's,
+# and a task running. The main session gives the first two from its reading of the issues and the
+# sessions' last messages; a task's state gives the other two.
+MARK_JQ='
+	def rank: {"🟢": 0, "💬": 1, "🛑": 2, "⏳": 3}[.mark];
+	def tasks: split("\n")
+		| map(capture("^(?<issue>[0-9]+) (?<mark>[^ ]+) (?<steps>[0-9]) (?<title>.*)$") | .issue |= tonumber | .steps |= tonumber)
+		| sort_by(rank, .issue);
+	def need: map(select(.mark != "⏳")) | length;
+	def number_with(one; many): "\(.) \(if . == 1 then one else many end)";
+'
+LEGEND='🟢 PR ready to merge · 💬 your answer · 🛑 stalled · ⏳ running'
+
+# The marks the main session gave, one line each: "<issue> <mark> <state>".
+MARKS_FILE=$(git rev-parse --absolute-git-dir)/task-marks
+
+# task_state <worktree> <PR line>: what a mark the main session gives holds for.
+task_state() {
+	echo "$(session_line "$1"), $2, $(last_write "$1")"
+}
+
+# task_mark <issue> <worktree> <PR line>: the mark the main session gave, while the task's state is
+# the one it was given in; else 🛑 while the task needs attention, else ⏳.
+task_mark() {
+	local state mark
+	state=$(task_state "$2" "$3")
+	for mark in 🟢 💬; do
+		if grep -qsxF "$1 $mark $state" "$MARKS_FILE"; then
+			echo "$mark"
+			return
+		fi
+	done
+	if needs_attention "$(session_line "$2")" "$(transcript_age "$2")"; then echo 🛑; else echo ⏳; fi
+}
+
+# steps_done <branch> <PR line> <issue JSON>: how many of the steps plan, build, review and merge
+# the task has done. A design task has no steps, so its mark sits in the first column.
+steps_done() {
+	case $1,$2 in
+	design/*) echo 0 ;;
+	*,"no PR") if [ -n "$(plan_urls <<<"$3")" ]; then echo 1; else echo 0; fi ;;
+	*" draft,"*) echo 2 ;;
+	*) echo 3 ;;
+	esac
+}
+
+# One line per task whose issue is open: "<issue> <mark> <steps done> <title>". A merged PR closes
+# its issue, and its task then waits only for the cleanup. bash runs a command substitution without
+# errexit, and ignores errexit in a function whose caller tests it, so each read of gh or claude
+# returns its own failure: else a read that fails would leave tasks out.
+open_tasks() {
+	local issue view worktree branch pr
+	SESSIONS=$(claude agents --json) || return
+	for issue in $(task_issues); do
+		view=$(gh issue view "$issue" -R "$ISSUES_REPO" --json state,title,comments) || return
+		[ "$(jq -r .state <<<"$view")" = OPEN ] || continue
+		worktree=$(issue_worktree "$issue")
+		branch=$(git -C "$worktree" branch --show-current)
+		pr=$(pr_line "$branch") || return
+		echo "$issue $(task_mark "$issue" "$worktree" "$pr") $(steps_done "$branch" "$pr" "$view") $(short_title "$(jq -r .title <<<"$view")")"
+	done
+}
+
+# The bar of the repository's tmux: each mark with its tasks, then how many tasks need the owner.
+# tmux shows only what the command prints, so a read that fails says so there.
+bar() {
+	local tasks
+	if ! tasks=$(open_tasks); then
+		echo "The bar could not read the tasks."
+		return
+	fi
+	printf '%s' "$tasks" | jq -Rrs "$MARK_JQ"'
+		tasks | [group_by(rank)[] | "\(.[0].mark) \(map("#\(.issue)") | join(" "))"]
+			+ ["\(need | number_with("needs"; "need")) you"]
+		| join(" · ")'
+}
+
+# The lines the status reply takes from the marks: how many tasks need the owner; the table, a row
+# per task in the bar's order, with a ✓ under each step done and the mark under the step the task
+# is at; and the legend.
+reply() {
+	local tasks
+	tasks=$(open_tasks)
+	printf '%s' "$tasks" | jq -Rrs --arg legend "$LEGEND" "$MARK_JQ"'
+		def cell: . + " " * (8 - length);
+		def table: map(.label = "#\(.issue) \(.title)") | (map(.label | length) | max + 3) as $width
+			| " " * $width + (["plan", "build", "review", "merge"] | map(cell) | join("") | sub(" +$"; "")),
+				(.[] | .label + " " * ($width - (.label | length)) + ("✓" | cell) * .steps + .mark);
+		tasks | need as $need
+		| if $need == 0 then "Nothing needs you. \(length | number_with("task is"; "tasks are")) running."
+			else "\($need | number_with("thing needs"; "things need")) you." end,
+			(select(. != []) | "", table, "", $legend)'
+}
+
+# mark [<issue> 🟢|💬]...: the marks the main session gives, which replace those it gave before.
+# The bar shows them at once.
+mark() {
+	local worktree pr given=
+	SESSIONS=$(claude agents --json)
+	while [ $# -ge 2 ]; do
+		case $2 in 🟢 | 💬) ;; *) die "the main session gives 🟢 or 💬, not $2: a task's state gives 🛑 and ⏳" ;; esac
+		worktree=$(issue_worktree "$1") || die "issue $1 has no task in progress"
+		pr=$(pr_line "$(git -C "$worktree" branch --show-current)")
+		given+="$1 $2 $(task_state "$worktree" "$pr")"$'\n'
+		shift 2
+	done
+	[ $# -eq 0 ] || die "$usage"
+	printf '%s' "$given" >"$MARKS_FILE"
+	refresh_bar
+}
+
+# Each terminal attached to the repository's tmux runs the bar's command again. Where no tmux runs,
+# no bar shows.
+refresh_bar() {
+	local client
+	for client in $(tmux -L "$REPO_NAME" list-clients -F '#{client_name}' 2>/dev/null); do
+		tmux -L "$REPO_NAME" refresh-client -S -t "$client"
+	done
+}
+
 # A hook can't call a skill, only add to the context. It says nothing in a task worktree, so task
 # sessions start untouched.
 on_session_start() {
@@ -407,7 +571,11 @@ finish) [ $# -ge 2 ] || die "$usage"; finish_task "$2" ;;
 park) [ $# -ge 3 ] || die "$usage"; park "$2" "$3" ;;
 plan) [ $# -ge 3 ] || die "$usage"; plan "$2" "$3" ;;
 cleanup) cleanup ;;
-status) status ;;
+# The pull comes last: a fetch that fails ends the command with the tasks and the backlog printed.
+status) status; pull_develop ;;
+mark) shift; mark "$@" ;;
+reply) reply ;;
+bar) bar ;;
 on-session-start) on_session_start ;;
 point-memory) point_memory "$CHECKOUT" && echo "✓ auto memory points at $CHECKOUT/.claude/memory" ;;
 *) die "$usage" ;;
