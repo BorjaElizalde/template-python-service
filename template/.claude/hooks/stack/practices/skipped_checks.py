@@ -106,9 +106,8 @@ def comment_form(comment: str, above: str, *, stands_alone: bool) -> str | None:
 class PytestSkip:
     node: ast.expr
     form: str
-    # A skip states why in its call, as reason="..."; a warning filter has no such argument.
-    takes_a_reason: bool
-    reason: str = ""
+    # A skip states why in its call, as reason="..."; a warning filter has no such argument: None.
+    reason: str | None
 
 
 def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
@@ -119,9 +118,8 @@ def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
             continue
         comments = "\n".join(file.comments[at] for at in lines if at in file.comments)
         above = comments_above(edit.new, lines.start, file.comments)
-        lacks_its_reason = skip.takes_a_reason and not skip.reason
-        if lacks_its_reason or not (
-            reason_form(f"{skip.reason}\n{comments}") or reason_form(above)
+        if skip.reason == "" or not (
+            reason_form(f"{skip.reason or ''}\n{comments}") or reason_form(above)
         ):
             yield lines.start, skip.form
 
@@ -132,20 +130,18 @@ def pytest_skips(tree: ast.Module) -> Iterator[PytestSkip]:
         if isinstance(node, ast.Call):
             name = dotted(node.func)
             if name in SKIP_MARKS:
-                yield PytestSkip(
-                    node, MARK_FORM, takes_a_reason=True, reason=text_of(keyword(node, "reason"))
-                )
+                yield PytestSkip(node, MARK_FORM, reason=text_of(keyword(node, "reason")))
             elif name == "pytest.skip":
                 reason = node.args[0] if node.args else keyword(node, "reason")
-                yield PytestSkip(node, SKIP_FORM, takes_a_reason=True, reason=text_of(reason))
+                yield PytestSkip(node, SKIP_FORM, reason=text_of(reason))
             elif lets_warnings_pass(node):
-                yield PytestSkip(node, FILTER_FORM, takes_a_reason=False)
+                yield PytestSkip(node, FILTER_FORM, reason=None)
         elif (
             isinstance(node, ast.Attribute)
             and dotted(node) in SKIP_MARKS
             and id(node) not in called
         ):
-            yield PytestSkip(node, MARK_FORM, takes_a_reason=True)
+            yield PytestSkip(node, MARK_FORM, reason="")
 
 
 def lets_warnings_pass(call: ast.Call) -> bool:

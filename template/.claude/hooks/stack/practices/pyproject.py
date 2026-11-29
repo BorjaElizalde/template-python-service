@@ -14,27 +14,12 @@ SKIP_LISTS = re.compile(
 )
 LOOSE_REPORT_LEVELS = ("none", "warning", "information", "hint")
 LOWER_TYPE_CHECKING_MODES = ("off", "basic", "standard", "strict")
-# Each setting whose items keep a check on, with the settings an item can move to and stay kept.
+# The settings whose items keep a check on. A rule moved between ruff's two selects stays kept.
+KEEPS_A_CHECK = ("select", "extend-select", "include", "testpaths", "extend", "extends")
 SELECTS = ("select", "extend-select")
-KEEPS_A_CHECK = {
-    "select": SELECTS,
-    "extend-select": SELECTS,
-    "include": ("include",),
-    "testpaths": ("testpaths",),
-    "extend": ("extend",),
-    "extends": ("extends",),
-}
+DROPS_TESTS = ("-k", "-m", "--deselect", "--ignore", "--ignore-glob")
 # pytest's options that take a value, which comes glued to them (-mslow, --deselect=x) or next.
-PYTEST_VALUE_OPTIONS = (
-    "-p",
-    "-k",
-    "-m",
-    "-W",
-    "--pythonwarnings",
-    "--deselect",
-    "--ignore",
-    "--ignore-glob",
-)
+PYTEST_VALUE_OPTIONS = ("-p", "-W", "--pythonwarnings", *DROPS_TESTS)
 
 # A setting's key from the file's root, with the index of an array of tables' entry.
 Key = tuple[str | int, ...]
@@ -95,7 +80,7 @@ def loosens(key: Key, before: object, after: object) -> bool:
 def drops_a_check(key: Key, before: object, new: dict[Key, Setting]) -> bool:
     name = str(key[-1])
     if name in KEEPS_A_CHECK:
-        kept = listed(new, KEEPS_A_CHECK[name])
+        kept = listed(new, SELECTS if name in SELECTS else (name,))
         return any(item not in kept for item in items(before))
     if name == "filterwarnings":
         kept = listed(new, (name,))
@@ -126,7 +111,7 @@ def pytest_loosenings(addopts: object) -> set[str]:
         option, value = pytest_option(arg, args[at + 1] if at + 1 < len(args) else None)
         if (
             (option == "-p" and value is not None and value.startswith("no:"))
-            or option in ("-k", "-m", "--deselect", "--ignore", "--ignore-glob")
+            or option in DROPS_TESTS
             or (option in ("-W", "--pythonwarnings") and not error_filter(value))
         ):
             found.add(f"{option} {value}")

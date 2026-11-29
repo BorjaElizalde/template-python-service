@@ -53,8 +53,8 @@ DURABILITY = (
     ' "now", "no longer", "since" or "used to".'
 )
 
-# The tools whose docs a stop for a skipped check or a loosened config sends the agent to first.
-CHECKERS = "ruff, basedpyright, bandit, pytest, jscpd"
+# The tools that check the code, whose docs a stop sends the agent to first.
+CHECKERS = ("ruff", "basedpyright", "bandit", "pytest", "jscpd")
 
 
 def reason_form(text: str) -> bool:
@@ -70,11 +70,11 @@ def reason_form(text: str) -> bool:
 def reason_steps(doing: str, it: str) -> str:
     return (
         f"First stop and check whether {doing} is really the only way. Read the current"
-        f" documentation: the rule's page in the tool's docs ({CHECKERS}) and the docs of any"
-        " library involved; a newer version often adds a setting, an idiom or a typed API that"
-        " makes the skip unnecessary. Then look for a cleaner approach: fix the code so the check"
-        " passes, narrow the construct, restructure, or use the idiom the rule's docs give as its"
-        f" fix. If one works, use it and drop {it}.\n"
+        f" documentation: the rule's page in the tool's docs ({', '.join(CHECKERS)}) and the docs"
+        " of any library involved; a newer version often adds a setting, an idiom or a typed API"
+        " that makes the skip unnecessary. Then look for a cleaner approach: fix the code so the"
+        " check passes, narrow the construct, restructure, or use the idiom the rule's docs give as"
+        f" its fix. If one works, use it and drop {it}.\n"
         f"Keep {it} only if no approach leaves the project easier to maintain. Its reason then says"
         " why this is the most maintainable option and why each alternative was discarded, in this"
         " form: <why this is right here>. Tried <alternative>, but <why it was discarded>. Write"

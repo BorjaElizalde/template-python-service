@@ -62,37 +62,32 @@ def mcp_tool(rel: str, stack: Stack) -> bool:
     )
 
 
-def args_section(edit: Edit, docstring: ast.Expr) -> bool:
+def args_section(edit: Edit, docstring: ast.stmt) -> bool:
     return any(
         ARGS_SECTION.match(line) for line in edit.new[docstring.lineno - 1 : docstring.end_lineno]
     )
 
 
-def docstrings(tree: ast.Module) -> list[tuple[ast.Expr, bool]]:
-    # A body's first statement is its docstring when it is a str, never a b- or f-string.
-    bodies = [node for node in ast.walk(tree) if isinstance(node, BODIES) and node.body]
+def docstrings(tree: ast.Module) -> list[tuple[ast.stmt, bool]]:
     found = [
         (node.body[0], isinstance(node, ast.Module))
-        for node in bodies
-        if isinstance(node.body[0], ast.Expr)
-        and isinstance(node.body[0].value, ast.Constant)
-        and isinstance(node.body[0].value.value, str)
+        for node in ast.walk(tree)
+        if isinstance(node, BODIES) and ast.get_docstring(node, clean=False) is not None
     ]
     return sorted(found, key=lambda docstring: docstring[0].lineno)
 
 
-def edit_adds(edit: Edit, docstring: ast.Expr) -> bool:
+def edit_adds(edit: Edit, docstring: ast.stmt) -> bool:
     # A bare opening quote is often already in the file, so its first line of text counts as well.
     return bool(edit.added_at & {docstring.lineno - 1, text_start(edit, docstring)})
 
 
-def text_start(edit: Edit, docstring: ast.Expr) -> int:
+def text_start(edit: Edit, docstring: ast.stmt) -> int:
     opening = docstring.lineno - 1
-    bare = BARE_QUOTE.match(edit.new[opening]) and opening + 1 < len(edit.new)
-    return opening + 1 if bare else opening
+    return opening + 1 if BARE_QUOTE.match(edit.new[opening]) else opening
 
 
-def first_line(edit: Edit, docstring: ast.Expr) -> str:
+def first_line(edit: Edit, docstring: ast.stmt) -> str:
     return edit.new[text_start(edit, docstring)]
 
 

@@ -2,10 +2,10 @@
 import re
 from collections.abc import Iterable, Iterator
 
-from practice import Edit, Finding, Loosening, reason_form, reason_steps, short
+from practice import CHECKERS, Edit, Finding, Loosening, reason_form, reason_steps, short
 from source import comments_above, text_comments
 
-CHECKERS = re.compile("ruff|basedpyright|bandit|pytest|jscpd")
+CHECKER = re.compile("|".join(CHECKERS))
 HOOK_FILTER = re.compile(r"\s*(exclude|files):", re.IGNORECASE)
 HOOK_SKIP = re.compile(
     r"stages:.*manual|--exit-zero|--skip|--ignore|[\s\[\"]-s[\s\",\]]", re.IGNORECASE
@@ -13,7 +13,7 @@ HOOK_SKIP = re.compile(
 # A line that runs pre-commit, as template-hooks does, runs the template's hooks.
 HOOK_RUN = re.compile(r"^\s*-\s*(id|repo):|pre-commit\s+run", re.IGNORECASE)
 PASSES_ON_FAILURE = re.compile(r"^\t-|\|\|\s*true")
-RUNS_A_CHECK = re.compile(rf"{CHECKERS.pattern}|\$\(MAKE\)|\bmake\b|pre-commit\s+run")
+RUNS_A_CHECK = re.compile(rf"{CHECKER.pattern}|\$\(MAKE\)|\bmake\b|pre-commit\s+run")
 
 
 def stop(edit: Edit, loosenings: Iterable[Loosening]) -> Iterator[Finding]:
@@ -73,7 +73,7 @@ def makefile_loosenings(edit: Edit) -> Iterator[Loosening]:
             yield Loosening(f"added `{short(line)}`", (at,))
     gate = next((line for line in added if line.startswith("gate:")), "").split(" ")
     for line in removed_lines_to_judge(edit):
-        tool = CHECKERS.search(line)
+        tool = CHECKER.search(line)
         drops_tool = tool is not None and not any(tool.group() in other for other in added)
         drops_leg = line.startswith("gate:") and any(
             leg and leg not in gate for leg in line.split(" ")[1:]
