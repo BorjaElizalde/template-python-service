@@ -1,5 +1,4 @@
 import pytest
-
 from guard import APP, COMMONS, IN_TESTS, REMIND, SILENT, answer, cases, edit_call
 
 BODY = "def f():\n    y = f()"

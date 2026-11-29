@@ -1,7 +1,6 @@
 import pytest
-from pyproject import LOWER_TYPE_CHECKING_MODES
-
 from guard import REMIND, SILENT, STOP, TRIED, answer, cases, edit_call, says
+from pyproject import LOWER_TYPE_CHECKING_MODES
 
 PYPROJECT = "pyproject.toml"
 SETTINGS = (
@@ -20,7 +19,10 @@ PYRIGHT_EXTENDING_A_BASE = (
     '[tool.basedpyright]\nextends = "basedpyright.base.json"\ninclude = ["app"]\n'
 )
 PRE_COMMIT = ".pre-commit-config.yaml"
-HOOKS = 'repos:\n  - repo: local\n    hooks:\n      - id: ruff\n      - id: bandit\n        args: ["-ll"]\n'
+HOOKS = (
+    "repos:\n  - repo: local\n    hooks:\n      - id: ruff\n"
+    '      - id: bandit\n        args: ["-ll"]\n'
+)
 TEMPLATE_HOOKS = (
     "repos:\n  - repo: local\n    hooks:\n      - id: template-hooks\n"
     "        entry: uv run pre-commit run --config pre-commit.base.yaml --files\n"
@@ -350,7 +352,10 @@ def test_a_ruff_config_that_extends_a_base(want: str, old: str, new: str) -> Non
             STOP,
             '    "E",\n',
             "",
-            f'[tool.ruff.lint]\nselect = [\n    "F",\n    # E: ruff format owns layout. {TRIED}\n    "E",\n]\n',
+            (
+                '[tool.ruff.lint]\nselect = [\n    "F",\n'
+                f'    # E: ruff format owns layout. {TRIED}\n    "E",\n]\n'
+            ),
         ),
         (
             "single-quoted rule removed from select",
@@ -378,7 +383,10 @@ def test_a_ruff_config_that_extends_a_base(want: str, old: str, new: str) -> Non
             SILENT,
             '    "ignore::DeprecationWarning",\n',
             "",
-            '[tool.pytest.ini_options]\nfilterwarnings = [\n    "error",\n    "ignore::DeprecationWarning",\n]\n',
+            (
+                '[tool.pytest.ini_options]\nfilterwarnings = [\n    "error",\n'
+                '    "ignore::DeprecationWarning",\n]\n'
+            ),
         ),
     ),
 )
@@ -415,8 +423,10 @@ def test_an_ignore_list_rewritten_with_the_same_rules_goes_on(new: str) -> None:
         (
             "pre-commit exclude, reason above",
             REMIND,
-            f"        # The tests hold generated code.\n        # {TRIED}\n"
-            "        exclude: ^tests/",
+            (
+                f"        # The tests hold generated code.\n        # {TRIED}\n"
+                "        exclude: ^tests/"
+            ),
         ),
         ("pre-commit hook added", SILENT, "      - id: check-json"),
         (

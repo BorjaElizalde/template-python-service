@@ -4,6 +4,7 @@ import shlex
 import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import TypeIs
 
 from practice import Edit, Loosening, short
 
@@ -23,6 +24,7 @@ PYTEST_VALUE_OPTIONS = ("-p", "-W", "--pythonwarnings", *DROPS_TESTS)
 
 # A setting's key from the file's root, with the index of an array of tables' entry.
 Key = tuple[str | int, ...]
+Table = dict[str, object]
 
 
 @dataclass(frozen=True)
@@ -44,8 +46,10 @@ def loosenings(edit: Edit) -> Iterator[Loosening]:
         added = f"added `{short(edit.new[lines[0]])}`"
         if replaces_base_rules(key, before, new):
             yield Loosening(
-                f"{added}: in a config that extends another, select replaces its whole rule list;"
-                " extend-select adds to it",
+                (
+                    f"{added}: in a config that extends another, select replaces its whole rule"
+                    " list; extend-select adds to it"
+                ),
                 lines,
             )
         elif loosens(key, before, setting.value):
@@ -142,9 +146,18 @@ def listed(new: dict[Key, Setting], names: tuple[str, ...]) -> list[object]:
 
 
 def items(value: object) -> list[object]:
-    if isinstance(value, list):
+    if is_list(value):
         return value
     return [] if value is None else [value]
+
+
+# tomllib gives a TOML array as a list and a table as a dict, with str keys.
+def is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
+
+
+def is_table(value: object) -> TypeIs[Table]:
+    return isinstance(value, dict)
 
 
 def settings(lines: list[str]) -> dict[Key, Setting] | None:
@@ -170,7 +183,7 @@ def settings(lines: list[str]) -> dict[Key, Setting] | None:
     }
 
 
-def statements(lines: list[str]) -> Iterator[tuple[range, dict[str, object]]]:
+def statements(lines: list[str]) -> Iterator[tuple[range, Table]]:
     # tomllib gives no line numbers, so each statement is parsed alone, up to the line it ends on.
     start = 0
     while start < len(lines):
@@ -183,7 +196,7 @@ def statements(lines: list[str]) -> Iterator[tuple[range, dict[str, object]]]:
         start = end
 
 
-def parsed(lines: list[str]) -> dict[str, object] | None:
+def parsed(lines: list[str]) -> Table | None:
     # A CRLF file's lines end in a \r, which TOML reads only before a \n.
     try:
         return tomllib.loads("\n".join(line.removesuffix("\r") for line in lines))
@@ -191,19 +204,19 @@ def parsed(lines: list[str]) -> dict[str, object] | None:
         return None
 
 
-def header(statement: dict[str, object]) -> tuple[Key, bool]:
+def header(statement: Table) -> tuple[Key, bool]:
     # A table header's key, and whether it opens an entry of an array of tables.
     key: list[str] = []
     node: object = statement
-    while isinstance(node, dict) and node:
+    while is_table(node) and node:
         name, node = next(iter(node.items()))
         key.append(name)
     return tuple(key), isinstance(node, list)
 
 
-def leaves(node: dict[str, object], key: Key = ()) -> Iterator[tuple[Key, object]]:
+def leaves(node: Table, key: Key = ()) -> Iterator[tuple[Key, object]]:
     for name, value in node.items():
-        if isinstance(value, dict):
+        if is_table(value):
             yield from leaves(value, (*key, name))
         else:
             yield (*key, name), value

@@ -1,6 +1,4 @@
 import pytest
-from practice import Edit
-
 from guard import (
     APP,
     CONFTEST,
@@ -15,6 +13,7 @@ from guard import (
     says,
     write_call,
 )
+from practice import Edit
 
 FUNCTION = "def f():\n    pass"
 A_TEST = "def test_x():\n    pass"
@@ -92,8 +91,10 @@ def test_the_reason_after_a_noqa_code(want: str, reason: str) -> None:
         (
             "a Tried sentence wrapped over two lines",
             REMIND,
-            "# Defined by the plugin loader.\n# Tried importing it, but the import\n"
-            "#   cycles back into this module.",
+            (
+                "# Defined by the plugin loader.\n# Tried importing it, but the import\n"
+                "#   cycles back into this module."
+            ),
         ),
     ),
 )
@@ -188,7 +189,10 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         (
             "filterwarnings mark + reason",
             REMIND,
-            f'@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # The SDK warns on import. {TRIED}',
+            (
+                '@pytest.mark.filterwarnings("ignore::DeprecationWarning")'
+                f"  # The SDK warns on import. {TRIED}"
+            ),
         ),
         (
             "mark with error and another filter",
@@ -204,8 +208,10 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         (
             "mark with its filter on the next line + reason above",
             REMIND,
-            f"# The SDK warns on import.\n# {TRIED}\n"
-            '@pytest.mark.filterwarnings(\n    "ignore::DeprecationWarning"\n)',
+            (
+                f"# The SDK warns on import.\n# {TRIED}\n"
+                '@pytest.mark.filterwarnings(\n    "ignore::DeprecationWarning"\n)'
+            ),
         ),
         (
             "mark with its error filter on the next line",
@@ -215,8 +221,10 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         (
             "skipif split over lines, its reason inside the call",
             REMIND,
-            '@pytest.mark.skipif(\n    sys.platform == "win32",\n    reason="no fork on Windows",\n'
-            f")  # {TRIED}",
+            (
+                '@pytest.mark.skipif(\n    sys.platform == "win32",\n'
+                f'    reason="no fork on Windows",\n)  # {TRIED}'
+            ),
         ),
     ),
 )
@@ -237,8 +245,10 @@ def test_a_mark_on_a_test(want: str, decorator: str) -> None:
         (
             "pytest.skip + reason above",
             REMIND,
-            f"    # The icon list lives only upstream.\n    # {TRIED}\n"
-            '    pytest.skip(f"Lucide icon source unreachable: {exc}")',
+            (
+                f"    # The icon list lives only upstream.\n    # {TRIED}\n"
+                '    pytest.skip(f"Lucide icon source unreachable: {exc}")'
+            ),
         ),
     ),
 )
@@ -257,13 +267,18 @@ def test_a_skip_in_a_test_body(want: str, body: str) -> None:
         (
             "conftest filter split before its name, no reason",
             STOP,
-            "    config.addinivalue_line(\n"
-            '        "filterwarnings", "ignore::DeprecationWarning"\n    )',
+            (
+                "    config.addinivalue_line(\n"
+                '        "filterwarnings", "ignore::DeprecationWarning"\n    )'
+            ),
         ),
         (
             "conftest filter + reason",
             REMIND,
-            f'    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")  # The SDK warns. {TRIED}',
+            (
+                '    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")'
+                f"  # The SDK warns. {TRIED}"
+            ),
         ),
         (
             "conftest filter that raises",
@@ -372,7 +387,10 @@ def test_text_that_only_looks_like_a_skip_is_silent(rel: str, old: str, new: str
         ),
         (
             "a type ignore gets the pyright form",
-            "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not read # type: ignore)",
+            (
+                "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not"
+                " read # type: ignore)"
+            ),
             edit_call(
                 APP,
                 "a = f()",

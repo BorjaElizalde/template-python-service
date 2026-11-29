@@ -19,6 +19,10 @@ ARGS_SECTION = re.compile(
     r"\s*(args|arguments|parameters|params)\s*:?\s*$|\s*:(param|type)\b", re.IGNORECASE
 )
 BODIES = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+MCP_ARGS = (
+    " On an MCP tool, the Args: section becomes the parameter descriptions in the tool's"
+    " schema. Put it last: fastmcp keeps only the text before it as the tool's description."
+)
 
 
 def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
@@ -106,26 +110,19 @@ def module_stop(lines: list[str], stack: Stack) -> Finding:
         if "database" in stack.parts
         else ""
     )
-    return Finding(
-        "stop",
+    text = (
         "Stopped by the practices hook, docstring rule (Docstrings in .claude/rules/). This edit"
         f" adds a module docstring:\n{bullets}\nModules don't get docstrings in this"
         f" codebase{migration}. Remove it. If it held something the code can't show, keep only"
         " that, in the docstring of the function or class it is about or as a one-line comment"
-        " where it applies.",
+        " where it applies."
     )
+    return Finding("stop", text)
 
 
 def outside_remind(reader: str, lines: list[str], stack: Stack, *, with_args: bool) -> Finding:
     error_codes = " by their ``ERR_...`` code" if "api" in stack.parts else ""
-    args = (
-        " On an MCP tool, the Args: section becomes the parameter descriptions in the tool's"
-        " schema. Put it last: fastmcp keeps only the text before it as the tool's description."
-        if with_args
-        else ""
-    )
-    return Finding(
-        "remind",
+    text = (
         "Practices hook, docstring rule (Docstrings in .claude/rules/). This docstring is read"
         f" outside the code ({reader}): `{short(lines[0])}`{and_more(lines)}. Write for that reader"
         " in one to three sentences: what it does for them, what to send, what comes back, and"
@@ -133,13 +130,12 @@ def outside_remind(reader: str, lines: list[str], stack: Stack, *, with_args: bo
         " internal steps, other modules, history). A helper in this file has no outside reader, so"
         " the bar for internal code applies to it instead: one or two sentences on why it exists"
         " or how a caller must use it, and only if a clearer name or simpler code can't say it."
-        + args,
     )
+    return Finding("remind", text + (MCP_ARGS if with_args else ""))
 
 
 def internal_remind(lines: list[str]) -> Finding:
-    return Finding(
-        "remind",
+    text = (
         "Practices hook, docstring rule (Docstrings in .claude/rules/). This edit adds a docstring:"
         f" `{short(lines[0])}`{and_more(lines)}. This codebase prefers code that explains itself."
         " Before keeping it, ask: could a clearer name, a smaller function or a simpler structure"
@@ -147,5 +143,6 @@ def internal_remind(lines: list[str]) -> Finding:
         f" drop the docstring. {DURABILITY} Keep it only if it says why this exists or how a caller"
         " must use it, something a reader can't work out from the code and its name: a contract to"
         " respect, a required order of calls, a side effect to expect. One or two sentences; no"
-        " parameters, return values or exceptions; nothing the code already shows; no history.",
+        " parameters, return values or exceptions; nothing the code already shows; no history."
     )
+    return Finding("remind", text)

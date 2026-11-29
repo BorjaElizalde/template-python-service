@@ -120,10 +120,8 @@ expect "stack.json names the package" bash -c "[ \"\$(jq -r .package '$D/.claude
 expect "every script parses" bash -c "for f in \$(find '$D' -name '*.sh'); do bash -n \"\$f\" || exit 1; done"
 expect "shellcheck passes this template's scripts and the tests'" bash -c "cd '$ROOT' &&
   find template tests -name '*.sh' -exec uvx --quiet --from shellcheck-py shellcheck -f gcc {} +"
-expect "a project gets no test suite" bash -c "[ -z \"\$(find '$D' -name '*.test.sh')\" ]"
-# On the oldest Python practices.sh allows, and with no cache, which would land in the template.
-expect "practice checks suite" env PYTHONDONTWRITEBYTECODE=1 \
-  uvx --quiet --python 3.11 pytest -q -p no:cacheprovider "$ROOT/tests/practices"
+expect "a project gets no test suite" bash -c \
+  "[ -z \"\$(find '$D' -name '*.test.sh' -o -path '*/.claude/*' -name 'test_*.py')\" ]"
 expect "format hook suite" bash "$ROOT/tests/format.test.sh" "$D"
 rule_paths() {  # rule_paths <rule> <path...>: the rendered rule loads for exactly these paths
   local got
@@ -217,6 +215,20 @@ mkdir -p "$D/app" "$D/tests"
 printf 'def double(x: int) -> int:\n    return x * 2\n' >"$D/app/core.py"
 printf 'from app.core import double\n\n\ndef test_double():\n    assert double(2) == 4\n' >"$D/tests/test_core.py"
 expect "a new project passes make gate, its untyped test exempt from ANN" make -s -C "$D" gate
+# A project's basedpyright skips .claude/, and the checks import the modules beside them by name.
+PRACTICES=("$D/.claude/hooks/stack/practices" "$ROOT/tests/practices")
+jq -n --arg d "$D" --arg t "$ROOT/tests/practices" '{extends: "\($d)/basedpyright.base.json",
+  venvPath: $d, venv: ".venv", extraPaths: ["\($d)/.claude/hooks/stack/practices", $t]}' \
+  >"$OUT/practices-pyright.json"
+# On the project's Python, and with no cache, which would land in the template.
+expect "practice checks suite" env PYTHONDONTWRITEBYTECODE=1 \
+  uv run --quiet --project "$D" pytest -q -p no:cacheprovider "$ROOT/tests/practices"
+expect "the practice checks and their tests pass ruff's rules with a project's settings" \
+  uv run --quiet --project "$D" ruff check --config "$D/pyproject.toml" "${PRACTICES[@]}"
+expect "the practice checks and their tests pass ruff's format with a project's settings" \
+  uv run --quiet --project "$D" ruff format --check --config "$D/pyproject.toml" "${PRACTICES[@]}"
+expect "the practice checks and their tests pass basedpyright with a project's settings" \
+  uv run --quiet --project "$D" basedpyright -p "$OUT/practices-pyright.json" "${PRACTICES[@]}"
 # Stand-ins for claude and tmux let make claude run here without starting either.
 mkdir "$OUT/stand-ins"
 for tool in claude tmux; do printf '#!/bin/sh\n' >"$OUT/stand-ins/$tool" && chmod +x "$OUT/stand-ins/$tool"; done

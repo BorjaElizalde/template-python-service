@@ -1,5 +1,4 @@
 import pytest
-
 from guard import APP, IN_TESTS, REMIND, SILENT, answer, cases, edit_call, says
 
 PYPROJECT = "pyproject.toml"
@@ -180,7 +179,10 @@ def test_a_comment_that_reads_like_history_says_so(comment: str) -> None:
     cases(
         (
             "a version that dropped something",
-            "    # 2.1 dropped greenlet from its default install; async sessions need it in production.",
+            (
+                "    # 2.1 dropped greenlet from its default install; async sessions need it in"
+                " production."
+            ),
         ),
     ),
 )

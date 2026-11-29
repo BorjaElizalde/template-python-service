@@ -1,6 +1,4 @@
 import pytest
-from practice import Stack
-
 from guard import (
     APP,
     EVERY_PART,
@@ -18,6 +16,7 @@ from guard import (
     says,
     write_call,
 )
+from practice import Stack
 
 ARGS = '    """Do the thing.\n\n    Args:\n        x: the thing.\n    """'
 BATCH_CLI = "app/batch/main.py"

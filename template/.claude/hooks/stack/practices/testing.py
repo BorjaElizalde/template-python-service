@@ -6,6 +6,11 @@ from collections.abc import Iterator
 from practice import Edit, Finding, Stack
 from source import PythonFile
 
+DATABASE_CHECK = (
+    ": a write reads the changed rows through `db_session`, a refused write shows nothing"
+    " changed, a read checks the response against the mock data"
+)
+
 
 def check(edit: Edit, new: PythonFile, old: PythonFile | None, stack: Stack) -> Iterator[Finding]:
     if not needs_a_boundary(edit.rel, stack):
@@ -19,21 +24,15 @@ def check(edit: Edit, new: PythonFile, old: PythonFile | None, stack: Stack) -> 
     if not added:
         return
     database = "database" in stack.parts
-    yield Finding(
-        "remind",
+    data = " with `mock_*`" if database else ""
+    check = DATABASE_CHECK if database else ""
+    text = (
         f"Practices hook, test rule (in .claude/rules/). This edit adds a test: `{added[0]}`. Check"
-        " it follows the three steps: the case's data built"
-        + (" with `mock_*`" if database else "")
-        + ", the boundary called, then the check"
-        + (
-            ": a write reads the changed rows through `db_session`, a refused write shows nothing"
-            " changed, a read checks the response against the mock data"
-            if database
-            else ""
-        )
-        + ". Never check how the code got there. Keep it only if no other test already covers that"
-        " case.",
+        f" it follows the three steps: the case's data built{data}, the boundary called, then the"
+        f" check{check}. Never check how the code got there. Keep it only if no other test already"
+        " covers that case."
     )
+    yield Finding("remind", text)
 
 
 def needs_a_boundary(rel: str, stack: Stack) -> bool:

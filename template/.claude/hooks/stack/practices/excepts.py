@@ -13,8 +13,7 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     added = added_code(edit, handlers(file.tree))
     if not added:
         return
-    yield Finding(
-        "remind",
+    text = (
         "Practices hook, except rule (Error Handling in .claude/rules/). This edit adds an except:"
         f" `{short(added[0])}`. Errors propagate to the boundary in this codebase. Keep it only if"
         " a one-line comment on the except line, or directly above or below it, says why it earns"
@@ -23,8 +22,9 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
         " a value the database forbids, data another of our services always produces), and the"
         " handler does better than the boundary (a clearer API error, one item failing without"
         " stopping the rest, a fallback that is the intended behaviour). If no such sentence holds,"
-        " remove the except and let the error propagate.",
+        " remove the except and let the error propagate."
     )
+    yield Finding("remind", text)
 
 
 def handlers(tree: ast.Module) -> Iterator[ast.ExceptHandler]:

@@ -1,6 +1,4 @@
 import pytest
-from practice import Stack
-
 from guard import (
     EVERY_PART,
     IN_TESTS,
@@ -14,6 +12,7 @@ from guard import (
     says,
     write_call,
 )
+from practice import Stack
 
 DIRECT = 'def test_x():\n    assert sanitize("a ") == "a"'
 BATCH = Stack(package="app", parts=frozenset({"batch"}))
@@ -34,7 +33,10 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
         (
             "signature on its own lines",
-            'def test_x(\n    monkeypatch,\n    user,\n):\n    assert call_tool(monkeypatch, user.id, "x") == []\n',
+            (
+                "def test_x(\n    monkeypatch,\n    user,\n):\n"
+                '    assert call_tool(monkeypatch, user.id, "x") == []\n'
+            ),
         ),
     ),
 )
@@ -94,7 +96,10 @@ def test_a_contract_check_or_a_new_helper_is_silent(rel: str, content: str) -> N
             "a new test beside an old one",
             REMIND,
             'def test_x(client):\n    client.get("/x")',
-            'def test_x(client):\n    client.get("/x")\n\n\ndef test_y():\n    assert sanitize("a") == "a"',
+            (
+                'def test_x(client):\n    client.get("/x")\n\n\n'
+                'def test_y():\n    assert sanitize("a") == "a"'
+            ),
         ),
         ("old test edited", SILENT, DIRECT, 'def test_x():\n    assert sanitize("b ") == "b"'),
         (

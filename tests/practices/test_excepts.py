@@ -1,5 +1,4 @@
 import pytest
-
 from guard import APP, COMMONS, IN_TESTS, REMIND, SILENT, STOP, TRIED, answer, cases, edit_call
 
 BODY = "def f():\n    y = f()"
@@ -31,12 +30,17 @@ def test_a_new_except_reminds_outside_tests(want: str, rel: str) -> None:
         ),
         (
             "reason on the line above",
-            "    try:\n        y = f()\n    # The provider sends blanks for missing amounts.\n"
-            "    except ValueError:\n        y = None",
+            (
+                "    try:\n        y = f()\n    # The provider sends blanks for missing amounts.\n"
+                "    except ValueError:\n        y = None"
+            ),
         ),
         (
             "two new excepts, one without a reason",
-            f"{TRY}  # the provider sends blanks\n        y = None\n    except KeyError:\n        y = 0",
+            (
+                f"{TRY}  # the provider sends blanks\n        y = None\n"
+                "    except KeyError:\n        y = 0"
+            ),
         ),
     ),
 )

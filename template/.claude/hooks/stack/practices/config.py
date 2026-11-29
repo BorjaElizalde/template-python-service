@@ -14,6 +14,12 @@ HOOK_SKIP = re.compile(
 HOOK_RUN = re.compile(r"^\s*-\s*(id|repo):|pre-commit\s+run", re.IGNORECASE)
 PASSES_ON_FAILURE = re.compile(r"^\t-|\|\|\s*true")
 RUNS_A_CHECK = re.compile(rf"{CHECKER.pattern}|\$\(MAKE\)|\bmake\b|pre-commit\s+run")
+WHERE_THE_REASON_GOES = (
+    "The reason goes in a comment on the entry's line, or on the comment lines directly above"
+    " it, as above a per-file-ignores entry; it starts with the rule code where there is one"
+    " (`# E402: ...`). For a removed entry, the edit adds the reason as a comment where the"
+    " entry was.\n"
+)
 
 
 def stop(edit: Edit, loosenings: Iterable[Loosening]) -> Iterator[Finding]:
@@ -23,16 +29,13 @@ def stop(edit: Edit, loosenings: Iterable[Loosening]) -> Iterator[Finding]:
     ]
     if not unreasoned:
         return
-    yield Finding(
-        "stop",
+    stopped = (
         "Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit may"
         f" switch off a check in {edit.rel} without a reason in the required form.\n"
-        + reason_steps("switching the check off", "the config change")
-        + "The reason goes in a comment on the entry's line, or on the comment lines directly above"
-        " it, as above a per-file-ignores entry; it starts with the rule code where there is one"
-        " (`# E402: ...`). For a removed entry, the edit adds the reason as a comment where the"
-        " entry was.\n" + "\n".join(f"- {text}" for text in unreasoned),
     )
+    steps = reason_steps("switching the check off", "the config change")
+    entries = "\n".join(f"- {text}" for text in unreasoned)
+    yield Finding("stop", f"{stopped}{steps}{WHERE_THE_REASON_GOES}{entries}")
 
 
 def reasoned(loosening: Loosening, edit: Edit, comments: dict[int, str]) -> bool:

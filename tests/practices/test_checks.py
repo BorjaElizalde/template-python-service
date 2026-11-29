@@ -1,5 +1,4 @@
 import pytest
-
 from guard import APP, REMIND, SILENT, answer, cases, edit_call, write_call
 
 FIRST_CONFLICT = "<<<<<<< HEAD\nx = 1  # noqa\n=======\nx = 2  # noqa\n>>>>>>> branch\n"

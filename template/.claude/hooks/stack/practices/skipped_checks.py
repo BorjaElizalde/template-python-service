@@ -17,6 +17,16 @@ SKIP_FORM = (
     " sentences in a comment"
 )
 FILTER_FORM = "<the line that sets the filter>  # <reason>"
+STOPPED = (
+    "Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a"
+    " check without a reason in the required form.\n"
+)
+WHERE_THE_REASON_GOES = (
+    "The reason goes after the directive and its rule code, on the same line. When that line"
+    " would pass 100 columns, it goes on the comment lines directly above, and the line keeps"
+    " only the directive. `# fmt: off` and `# pyright:` file directives must stand alone, so"
+    " their reason always goes above.\n"
+)
 
 
 # Each form puts the reason where its tool still reads the directive; review judges the reason.
@@ -24,19 +34,11 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     unreasoned = sorted([*comment_skips(edit, file), *code_skips(edit, file)])
     if not unreasoned:
         return
-    yield Finding(
-        "stop",
-        "Stopped by the practices hook, skipped-checks rule (in .claude/rules/). This edit skips a"
-        " check without a reason in the required form.\n"
-        + reason_steps("skipping the check", "the skipped check")
-        + "The reason goes after the directive and its rule code, on the same line. When that line"
-        " would pass 100 columns, it goes on the comment lines directly above, and the line keeps"
-        " only the directive. `# fmt: off` and `# pyright:` file directives must stand alone, so"
-        " their reason always goes above.\n"
-        + "\n".join(
-            f"- `{short(edit.new[at])}`\n  Write it in this form: {form}" for at, form in unreasoned
-        ),
+    skips = "\n".join(
+        f"- `{short(edit.new[at])}`\n  Write it in this form: {form}" for at, form in unreasoned
     )
+    steps = reason_steps("skipping the check", "the skipped check")
+    yield Finding("stop", f"{STOPPED}{steps}{WHERE_THE_REASON_GOES}{skips}")
 
 
 def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
