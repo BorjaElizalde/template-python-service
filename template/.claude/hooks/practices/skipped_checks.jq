@@ -15,9 +15,9 @@ def may_let_warnings_pass:
   has(warning_filter_opening)
   and (has(warning_filter_opening + "\\s*[rf]?[\"']\\s*error\\s*(:[^\"']*)?[\"']\\s*\\)") | not);
 
-# The form to show for a line whose skipped check lacks its code or reason, or empty when it has
-# both. given($directive): the line holds $directive, and the text after it or the comment lines
-# above hold the reason.
+# The form to show for a line whose skipped check lacks its code or reason, or is one its tool
+# does not read; empty otherwise. given($directive): the line holds $directive, and the text after
+# it or the comment lines above hold the reason.
 def missing_reason($above):
   def given($directive):
     (capture($directive + "(?<reason>.*)$"; "i").reason // null) as $after
@@ -26,8 +26,8 @@ def missing_reason($above):
     if given("#\\s*(ruff:\\s*)?noqa:\\s*[a-z]+[0-9]+(\\s*,\\s*[a-z]+[0-9]+)*") then empty
     else "# noqa: <rule code> <reason>" end
   elif has("#\\s*type:\\s*ignore\\b") then
-    if given("type:\\s*ignore\\[[^\\]]+\\]") then empty
-    else "# type: ignore[<error code>] <reason>" end
+    "# pyright: ignore[<rule name>] <reason>  (basedpyright's recommended mode does not read"
+    + " # type: ignore)"
   elif has("#\\s*pyright:\\s*ignore\\b") then
     if given("pyright:\\s*ignore\\[[^\\]]+\\]") then empty
     else "# pyright: ignore[<rule name>] <reason>" end
