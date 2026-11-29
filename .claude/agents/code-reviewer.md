@@ -31,8 +31,7 @@ Others check the rest, so leave it out:
 
 ## Lenses
 
-- **Requirements:** each point of the issue's "What is true when this is solved" holds on the
-  branch.
+- **Requirements:** the branch solves the issue's problem and follows the owner's decisions.
 - **Excess:** the branch holds nothing the issue did not ask for: no feature or option beyond it,
   no dead code, which nothing calls or reaches, and no edit unrelated to the task.
 - **Correctness:** follow the changed data and control flow through their callers and consumers;

@@ -8,7 +8,7 @@
 # shellcheck disable=SC2329
 set -u
 
-COMMAND="$(jq -r '.tool_input.command // empty' 2>/dev/null || true)"
+COMMAND="$(jq -r '.tool_input.command')"
 
 # agentic.conf is read line by line, never sourced, so the guard runs no code but its own.
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -48,13 +48,6 @@ RE_API_PUT='(-X|--method)[[:space:]=]*(PUT|put)'
 RE_API_GRAPHQL_MERGE='mergePullRequest|enablePullRequestAutoMerge'
 RE_GH_URL='github\.com[:/]+([^/]+/[^/]+)$'
 RE_WRAPPER='(^|[[:space:]])((ba)?sh[[:space:]]+-c|eval)[[:space:]]+'
-
-# One PR lookup answers every merge question: "<base> <head> <head sha> <owner/name> <verdict>".
-# The verdict goes last, since its words hold spaces.
-JQ_PR='import "pr-checks" as checks;
-  [.baseRefName, .headRefName, .headRefOid,
-    (.url | capture("github\\.com/(?<r>[^/]+/[^/]+)/pull/").r | ascii_downcase), checks::verdict]
-  | join(" ")'
 
 block() { echo "Blocked: $1" >&2; exit 2; }
 
@@ -133,7 +126,7 @@ segment_merges_protected() {
     return 0
   fi
   out="$(cd "$DIR" 2>/dev/null && gh pr view "$pr" --json baseRefName,headRefName,headRefOid,url,statusCheckRollup \
-    2>/dev/null | jq -r -L "$HERE" "$JQ_PR" 2>/dev/null)" || out=""
+    2>/dev/null | jq -r -L "$HERE" 'include "bash-guard"; merge_lookup' 2>/dev/null)" || out=""
   read -r base head oid prrepo verdict <<<"$out"
   if [ -z "$base" ]; then
     MERGE_WHY="merging a PR whose base branch could not be looked up; it may be develop, staging or main. Leave the merge to the owner."
