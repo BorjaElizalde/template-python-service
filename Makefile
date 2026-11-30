@@ -9,8 +9,9 @@ export AGENTIC_REF := $(call answer,_commit)
 include .claude/agentic.mk
 
 .PHONY: gate release-tag
+# Subtests need pytest 9. -B, since PYTHONDONTWRITEBYTECODE would reach each project's gate too.
 gate: ## Test this template.
-	@bash tests/render-and-test.sh
+	@uvx --quiet --from 'pytest>=9' python -B -m pytest -p no:cacheprovider -v --tb=short tests/test_render.py
 
 release-tag: ## Push TAG, a release of this tree with template-agentic bundled in.
 	@clone="$$(mktemp -d)" && trap 'rm -rf "$$clone"' EXIT && \
