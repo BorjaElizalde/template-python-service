@@ -57,6 +57,8 @@ paths:
   point
 - Before adding a shared symbol, check its established owner, and extend the owner instead of
   creating a parallel definition
+- Never write a `def` inside another function, except a test's fake that records into the test's
+  own variables, such as a stand-in passed to `monkeypatch`
 
 ## Module Imports
 - Importing a module must not execute work: modules define and export, nothing runs
