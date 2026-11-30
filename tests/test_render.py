@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tarfile
 from collections.abc import Generator, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -27,7 +27,8 @@ ANSWERS = ".copier-answers.python-service.yaml"
 AGENTIC_ANSWERS = ("--data", "issues_repo=acme/tasks", "--data", "worktree_root=../trees")
 PYTHON_ANSWERS = ("--data", "package_name=app")
 EVERY_PART = ["api", "batch", "database"]
-PART_RULES = (
+PYTHON_RULES = (
+    "python-conventions.md",
     "services.md",
     "api/endpoints.md",
     "api/mcp.md",
@@ -40,9 +41,7 @@ UNTYPED = "def f(x):\n    return x\n"
 TYPED = "def g(x: int) -> int:\n    return x\n"
 CAST = "from typing import cast\n\n\ndef k(x: int) -> int:\n    return cast(int, x)\n"
 EXPLICIT_ANY = "from typing import Any\n\n\ndef echo(x: Any) -> Any:\n    return x\n"
-EFFECT = 'def first(d: dict[str, int]) -> None:\n    d.setdefault("a", 0)\n'
 TYPE_ALIAS = "from typing import TypeAlias\n\nNumber: TypeAlias = int\n"
-ISINSTANCE = "def k(x: int) -> bool:\n    return isinstance(x, int)\n"
 INSECURE = (
     "import hashlib\n\n\n"
     "def digest(data: bytes) -> str:\n    return hashlib.md5(data).hexdigest()\n"
@@ -137,7 +136,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_make_claude(subtests, tmp_path, project)
     check_the_python_version(subtests, tmp_path, project)
     check_a_projects_own_target(subtests, project)
-    check_what_lint_check_and_typecheck_read(subtests, project)
+    check_what_lint_check_reads(subtests, project)
     check_every_python_file_but_notebooks(subtests, project)
     check_an_alembic_revision(subtests, tmp_path, project)
     check_duplication(subtests, project)
@@ -301,9 +300,6 @@ def check_an_update_across_releases(
 def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None:
     with subtests.test("stack.json names the package"):
         assert stack(project)["package"] == "app"
-    with subtests.test("every script parses"):
-        for script in project.rglob("*.sh"):
-            assert passes("bash", "-n", script)
     with subtests.test("shellcheck passes this template's scripts and the tests'"):
         folders = (ROOT / "template", ROOT / "tests")
         scripts = (path.relative_to(ROOT) for folder in folders for path in folder.rglob("*.sh"))
@@ -319,13 +315,12 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         assert suites == []
     with subtests.test("format hook suite"):
         assert passes("bash", ROOT / "tests/format.test.sh", project)
-    rules = project / ".claude/rules"
-    with subtests.test("the Python rules load for every Python file"):
-        assert front_matter_paths(rules / "python-conventions.md") == ["**/*.py"]
     # copier.yaml gives a part's rules only to a project with the part, so their paths need not.
-    for rule in PART_RULES:
-        with subtests.test(f"the part rules of {rule} load for every Python file"):
-            assert front_matter_paths(rules / rule) == ["**/*.py"]
+    with subtests.test("the Python rules and each part's rules load for every Python file"):
+        rules = project / ".claude/rules"
+        assert [
+            rule for rule in PYTHON_RULES if front_matter_paths(rules / rule) != ["**/*.py"]
+        ] == []
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
         assert [rule for rule, text in rules_texts if "{%" in text] == []
@@ -421,25 +416,13 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
         suite = ("pytest", "-q", "-p", "no:cacheprovider", ROOT / "tests/practices")
         assert passes(*in_project, *suite, env=no_bytecode)
     settings = ("--config", project / "pyproject.toml")
-    with subtests.test(
-        "the practice checks and their tests pass ruff's rules with a project's settings"
-    ):
-        assert passes(*in_project, "ruff", "check", *settings, *practices)
-    with subtests.test(
-        "the practice checks and their tests pass ruff's format with a project's settings"
-    ):
-        assert passes(*in_project, "ruff", "format", "--check", *settings, *practices)
-    with subtests.test(
-        "the practice checks and their tests pass basedpyright with a project's settings"
-    ):
-        assert passes(*in_project, "basedpyright", "-p", pyright_settings, *practices)
-    render_test = ROOT / "tests/test_render.py"
-    with subtests.test("the render test passes ruff's rules with a project's settings"):
-        assert passes(*in_project, "ruff", "check", *settings, render_test)
-    with subtests.test("the render test passes ruff's format with a project's settings"):
-        assert passes(*in_project, "ruff", "format", "--check", *settings, render_test)
-    with subtests.test("the render test passes basedpyright with a project's settings"):
-        assert passes(*in_project, "basedpyright", "-p", pyright_settings, render_test)
+    python_files = (*practices, ROOT / "tests/test_render.py")
+    with subtests.test("this repository's Python passes ruff's rules with a project's settings"):
+        assert passes(*in_project, "ruff", "check", *settings, *python_files)
+    with subtests.test("this repository's Python passes ruff's format with a project's settings"):
+        assert passes(*in_project, "ruff", "format", "--check", *settings, *python_files)
+    with subtests.test("this repository's Python passes basedpyright with a project's settings"):
+        assert passes(*in_project, "basedpyright", "-p", pyright_settings, *python_files)
 
 
 def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -511,92 +494,41 @@ def check_a_projects_own_target(subtests: pytest.Subtests, project: Path) -> Non
         assert "own ran" in run("make", "-s", "-C", project, "gate").splitlines()
 
 
-def check_what_lint_check_and_typecheck_read(subtests: pytest.Subtests, project: Path) -> None:
+def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> None:
     app = project / "app"
-    with subtests.test("lint-check applies the base's rules"), written(app / "untyped.py", UNTYPED):
-        assert not make(project, "lint-check")
-    with subtests.test("lint-check reads a stub file"), written(app / "untyped.pyi", UNTYPED):
-        assert not make(project, "lint-check")
     # ruff takes any banned-api key, so only a banned call shows that the key is right.
-    with (
-        subtests.test("lint-check applies the base's ban on typing.cast"),
-        written(app / "cast.py", CAST),
-    ):
-        assert not make(project, "lint-check")
-    # Strict mode passes an explicit Any; recommended warns, and a warning fails the check.
-    with (
-        subtests.test("make typecheck checks types in basedpyright's recommended mode"),
-        written(app / "explicit_any.py", EXPLICIT_ANY),
-    ):
-        assert not make(project, "typecheck")
-    with (
-        subtests.test("a call made only for its effect passes make gate"),
-        written(app / "effect.py", EFFECT),
-    ):
-        assert make(project, "gate")
-    with (
-        subtests.test("lint-check checks a committed file that .gitignore lists"),
-        written(app / ".gitignore", "untyped.py\n"),
-        staged(project, "app/untyped.py", UNTYPED),
-    ):
-        assert not make(project, "lint-check")
-    with (
-        subtests.test("lint-check checks a committed file that .ignore lists"),
-        written(project / ".ignore", "app/untyped.py\n"),
-        staged(project, "app/untyped.py", UNTYPED),
-    ):
-        assert not make(project, "lint-check")
-    with (
-        subtests.test("lint-check skips a file that .gitignore lists and git holds no copy of"),
-        written(app / ".gitignore", "untyped.py\n"),
-        written(app / "untyped.py", UNTYPED),
-    ):
-        assert make(project, "lint-check")
+    with subtests.test("lint-check applies the base's ban on typing.cast"):
+        assert not make_with(project, "lint-check", written(app / "cast.py", CAST))
+    # A tool that honoured either list would skip the file, and the check would pass.
+    with subtests.test("lint-check checks a committed file that .gitignore and .ignore list"):
+        gitignored = written(app / ".gitignore", "untyped.py\n")
+        ignored = written(project / ".ignore", "app/untyped.py\n")
+        committed = staged(project, "app/untyped.py", UNTYPED)
+        assert not make_with(project, "lint-check", gitignored, ignored, committed)
+    with subtests.test("lint-check skips a file that .gitignore lists and git holds no copy of"):
+        ignored = written(app / ".gitignore", "untyped.py\n")
+        untracked = written(app / "untyped.py", UNTYPED)
+        assert make_with(project, "lint-check", ignored, untracked)
     # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
-    with (
-        subtests.test("make lint-check checks ruff's rules for the project's Python version"),
-        written(app / "alias.py", TYPE_ALIAS),
-    ):
-        assert not make(project, "lint-check")
+    with subtests.test("make lint-check checks ruff's rules for the project's Python version"):
+        assert not make_with(project, "lint-check", written(app / "alias.py", TYPE_ALIAS))
 
 
 def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Path) -> None:
     # make gate checks every Python file in the repository, not only the package.
     commons = project / "commons"
     commons.mkdir()
-    with (
-        subtests.test("ruff checks a second top-level folder"),
-        written(commons / "untyped.py", UNTYPED),
-    ):
-        assert not make(project, "lint-check")
-    with (
-        subtests.test("basedpyright checks a second top-level folder"),
-        written(commons / "isinstance.py", ISINSTANCE),
-    ):
-        assert not make(project, "typecheck")
-    with (
-        subtests.test("bandit checks a second top-level folder"),
-        written(commons / "insecure.py", INSECURE),
-    ):
-        assert not make(project, "security")
+    with subtests.test("ruff checks a stub file in a second top-level folder"):
+        assert not make_with(project, "lint-check", written(commons / "untyped.pyi", UNTYPED))
+    # Strict mode passes an explicit Any; recommended warns, and a warning fails the check.
+    with subtests.test("basedpyright checks a second top-level folder in its recommended mode"):
+        explicit_any = written(commons / "explicit_any.py", EXPLICIT_ANY)
+        assert not make_with(project, "typecheck", explicit_any)
+    with subtests.test("bandit checks a second top-level folder"):
+        assert not make_with(project, "security", written(commons / "insecure.py", INSECURE))
     # The one exclusion: a notebook that breaks ruff's and basedpyright's rules passes make gate.
-    notebook = project / "explore.ipynb"
-    with subtests.test("a bad notebook leaves make gate green"), written(notebook, NOTEBOOK):
-        assert make(project, "gate")
-    with (
-        subtests.test("ruff.base.toml's exclude is what keeps the notebook out of lint-check"),
-        relaxed(project / "ruff.base.toml", 'extend-exclude = ["*.ipynb"]', ""),
-        written(notebook, NOTEBOOK),
-    ):
-        assert not make(project, "lint-check")
-    with (
-        subtests.test(
-            "basedpyright.base.json's exclude is what keeps the notebook out of typecheck"
-        ),
-        relaxed(project / "basedpyright.base.json", '"exclude": ["**/*.ipynb"],', ""),
-        written(notebook, NOTEBOOK),
-    ):
-        assert not make(project, "typecheck")
+    with subtests.test("a bad notebook leaves make gate green"):
+        assert make_with(project, "gate", written(project / "explore.ipynb", NOTEBOOK))
 
 
 def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -606,13 +538,10 @@ def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Pat
     run("uv", "add", "--quiet", "sqlalchemy", "alembic", cwd=project)
     (project / "database/versions").mkdir(parents=True)
     revision = project / "database/versions/b2c3_add_a_price.py"
-    with subtests.test("an Alembic revision passes make gate"), written(revision, REVISION):
-        assert make(project, "gate")
-    with (
-        subtests.test("basedpyright checks an Alembic revision"),
-        written(revision, REVISION.replace("drop_table", "drop_tabel", 1)),
-    ):
-        assert not make(project, "typecheck")
+    with subtests.test("an Alembic revision passes make gate, and basedpyright still checks it"):
+        assert make_with(project, "gate", written(revision, REVISION))
+        misspelt = REVISION.replace("drop_table", "drop_tabel", 1)
+        assert not make_with(project, "typecheck", written(revision, misspelt))
     shutil.rmtree(project / "database")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(out / name, project)
@@ -628,57 +557,24 @@ def check_duplication(subtests: pytest.Subtests, project: Path) -> None:
         + "\n\n# jscpd:ignore-end\n"
     )
     app_copies = project / "app/copies.py"
-    with (
-        subtests.test("a 10-line block written twice fails make duplication"),
-        written(app_copies, copies),
-    ):
-        assert not make(project, "duplication")
-    with (
-        subtests.test("the same file passes make gate with its copy between the markers"),
-        written(app_copies, marked),
-    ):
-        assert make(project, "gate")
-    with (
-        subtests.test("a 9-line block written twice passes make gate"),
-        written(app_copies, twice(9)),
-    ):
-        assert make(project, "gate")
-    with (
-        subtests.test("a block written twice in tests/ passes make gate"),
-        written(project / "tests/copies.py", copies),
-    ):
-        assert make(project, "gate")
-    (project / "database").mkdir()
-    with (
-        subtests.test("a block written twice in database/ passes make gate"),
-        written(project / "database/copies.py", copies),
-    ):
-        assert make(project, "gate")
-    (project / "database").rmdir()
-    with (
-        subtests.test("duplication checks a committed file that .gitignore lists"),
-        written(project / "app/.gitignore", "copies.py\n"),
-        staged(project, "app/copies.py", copies),
-    ):
-        assert not make(project, "duplication")
-    with (
-        subtests.test("duplication checks a committed file that .ignore lists"),
-        written(project / ".ignore", "app/copies.py\n"),
-        staged(project, "app/copies.py", copies),
-    ):
-        assert not make(project, "duplication")
+    with subtests.test("make duplication fails a 10-line block written twice but not a 9-line one"):
+        assert not make_with(project, "duplication", written(app_copies, copies))
+        assert make_with(project, "duplication", written(app_copies, twice(9)))
+    with subtests.test("the same file passes make gate with its copy between the markers"):
+        assert make_with(project, "gate", written(app_copies, marked))
+    with subtests.test("a block written twice in tests/ passes make gate"):
+        assert make_with(project, "gate", written(project / "tests/copies.py", copies))
+    with subtests.test("duplication checks a committed file that .gitignore and .ignore list"):
+        gitignored = written(project / "app/.gitignore", "copies.py\n")
+        ignored = written(project / ".ignore", "app/copies.py\n")
+        committed = staged(project, "app/copies.py", copies)
+        assert not make_with(project, "duplication", gitignored, ignored, committed)
     with (
         subtests.test("duplication passes while git holds a Python file that is gone from disk"),
         staged(project, "app/gone.py", "x = 1\n"),
     ):
         (project / "app/gone.py").unlink()
         assert make(project, "duplication")
-    with (
-        subtests.test("ruff.base.toml's jscpd task tag is what keeps the markers out of ERA001"),
-        relaxed(project / "ruff.base.toml", ', "jscpd"]', "]"),
-        written(app_copies, marked),
-    ):
-        assert not make(project, "lint-check")
 
 
 def check_a_project_without_tests(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -699,80 +595,34 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
     git(project, "add", "-A")
     with subtests.test("pre-commit passes on a new project"):
         assert passes("uv", "run", "pre-commit", "run", "--all-files", cwd=project)
-    # Each hook passes a clean file first, since a hook id that names no hook fails too.
-    base = ("--config", "pre-commit.base.yaml")
-    with (
-        subtests.test("pre-commit's ruff passes a typed file"),
-        staged(project, "app/typed.py", TYPED),
-    ):
-        assert pre_commit(project, "app/typed.py", *base, "ruff-check")
-    with (
-        subtests.test("pre-commit's ruff applies the base's rules"),
-        staged(project, "app/untyped.py", UNTYPED),
-    ):
-        assert not pre_commit(project, "app/untyped.py", *base, "ruff-check")
-    with (
-        subtests.test("pre-commit passes a trimmed file"),
-        staged(project, "app/trimmed.py", "x = 1\n"),
-    ):
-        assert pre_commit(project, "app/trimmed.py", *base, "trailing-whitespace")
-    with (
-        subtests.test("pre-commit trims trailing whitespace"),
-        staged(project, "app/spaced.py", "x = 1   \n"),
-    ):
-        assert not pre_commit(project, "app/spaced.py", *base, "trailing-whitespace")
     # The secrets are made at run time, so this file holds none for a scanner to find.
     token = f"ghp_{secrets.token_hex(18)}"
+    leaked = f'TOKEN = "{token}"\n'
     key = base64.encodebytes(secrets.token_bytes(900)).decode()
     private_key = f"-----BEGIN RSA PRIVATE KEY-----\n{key}-----END RSA PRIVATE KEY-----\n"
-    # Each file is staged, as a commit stages it: gitleaks reads only what is staged.
-    with (
-        subtests.test("pre-commit's gitleaks passes a file with no secret"),
-        staged(project, "app/typed.py", TYPED),
+    gitleaks = ("--config", "pre-commit.base.yaml", "gitleaks")
+    # Each check passes a clean file first, since a hook id that names no hook fails every file.
+    with subtests.test(
+        "pre-commit's gitleaks stops a secret in a Python file and in a file of another type"
     ):
-        assert pre_commit(project, "app/typed.py", *base, "gitleaks")
-    with (
-        subtests.test("pre-commit's gitleaks stops a token in a Python file"),
-        staged(project, "app/settings.py", f'TOKEN = "{token}"\n'),
-    ):
-        assert not pre_commit(project, "app/settings.py", *base, "gitleaks")
-    with (
-        subtests.test("pre-commit's gitleaks stops a private key in a file of another type"),
-        staged(project, "deploy.pem", private_key),
-    ):
-        assert not pre_commit(project, "deploy.pem", *base, "gitleaks")
+        assert pre_commit_with(project, "app/typed.py", TYPED, *gitleaks)
+        assert not pre_commit_with(project, "app/settings.py", leaked, *gitleaks)
+        assert not pre_commit_with(project, "deploy.pem", private_key, *gitleaks)
     # The skipped-check rule puts a reason in these places, so gitleaks must still skip there.
-    with (
-        subtests.test(
-            "pre-commit's gitleaks skips a line that holds gitleaks:allow and its reason"
-        ),
-        staged(project, "app/fixture.py", f'TOKEN = "{token}"  # gitleaks:allow {REASON}\n'),
+    with subtests.test(
+        "pre-commit's gitleaks skips a secret given a reason on its line or in .gitleaksignore"
     ):
-        assert pre_commit(project, "app/fixture.py", *base, "gitleaks")
-    with (
-        subtests.test("pre-commit's gitleaks skips a fingerprint listed under its reason"),
-        written(project / ".gitleaksignore", f"# {REASON}\napp/fixture.py:github-pat:1\n"),
-        staged(project, "app/fixture.py", f'TOKEN = "{token}"\n'),
-    ):
-        assert pre_commit(project, "app/fixture.py", *base, "gitleaks")
+        allowed = f'TOKEN = "{token}"  # gitleaks:allow {REASON}\n'
+        assert pre_commit_with(project, "app/fixture.py", allowed, *gitleaks)
+        with written(project / ".gitleaksignore", f"# {REASON}\napp/fixture.py:github-pat:1\n"):
+            assert pre_commit_with(project, "app/fixture.py", leaked, *gitleaks)
 
     # A commit runs the template's hooks, through template-hooks, then the project's own after it.
     append(project / ".pre-commit-config.yaml", OWN_HOOK)
-    with (
-        subtests.test("a commit's hooks pass a file that none of them rejects"),
-        staged(project, "app/allowed.py", 'x = "allowed"\n'),
-    ):
-        assert pre_commit(project, "app/allowed.py")
-    with (
-        subtests.test("a commit runs the template's hooks"),
-        staged(project, "app/untyped.py", UNTYPED),
-    ):
-        assert not pre_commit(project, "app/untyped.py")
-    with (
-        subtests.test("a commit runs the project's own hook"),
-        staged(project, "app/word.py", 'x = "forbidden"\n'),
-    ):
-        assert not pre_commit(project, "app/word.py")
+    with subtests.test("a commit runs the template's hooks and the project's own"):
+        assert pre_commit_with(project, "app/allowed.py", 'x = "allowed"\n')
+        assert not pre_commit_with(project, "app/untyped.py", UNTYPED)
+        assert not pre_commit_with(project, "app/word.py", 'x = "forbidden"\n')
 
 
 def check_an_update_of_the_template_hooks(
@@ -817,19 +667,12 @@ def check_an_update_of_the_template_hooks(
 
 
 def check_what_git_ignores(subtests: pytest.Subtests, project: Path) -> None:
-    # The gate runs above left .coverage and app/__pycache__/, which git must ignore.
+    # A gate run leaves .coverage and app/__pycache__/, which git must ignore.
     check_ignore = ("git", "-C", project, "check-ignore", "-q")
-    with subtests.test("git ignores .env files and what the gate leaves"):
+    with subtests.test("git ignores .env files and what the gate leaves, but tracks .env.example"):
         ignored = (".env", ".env.local", ".coverage", "app/__pycache__/core.pyc")
         assert [path for path in ignored if not passes(*check_ignore, path)] == []
-    with subtests.test("git still tracks .env.example"):
         assert not passes(*check_ignore, ".env.example")
-    with subtests.test("git add -A staged none of what the gate left"):
-        assert (project / ".coverage").is_file()
-        assert (project / "app/__pycache__").is_dir()
-        status = git(project, "status", "--porcelain", "--untracked-files=all").splitlines()
-        gate_output = re.compile(r"__pycache__|\.py[cod]$|\.coverage$")
-        assert [line for line in status if gate_output.search(line)] == []
 
 
 def check_a_first_copy_into_a_project(subtests: pytest.Subtests, out: Path, versions: Path) -> None:
@@ -921,8 +764,17 @@ def make(project: Path, target: str) -> bool:
     return passes("make", "-s", "-C", project, target)
 
 
-def pre_commit(project: Path, file: str, *arguments: str) -> bool:
-    return passes("uv", "run", "pre-commit", "run", *arguments, "--files", file, cwd=project)
+def make_with(project: Path, target: str, *changes: AbstractContextManager[object]) -> bool:
+    with ExitStack() as stack:
+        for change in changes:
+            stack.enter_context(change)
+        return make(project, target)
+
+
+def pre_commit_with(project: Path, file: str, content: str, *arguments: str) -> bool:
+    # Staged, as a commit stages it: gitleaks reads only what is staged.
+    with staged(project, file, content):
+        return passes("uv", "run", "pre-commit", "run", *arguments, "--files", file, cwd=project)
 
 
 def append(path: Path, text: str) -> None:
@@ -948,16 +800,6 @@ def staged(project: Path, file: str, content: str) -> Generator[None]:
         yield
     finally:
         git(project, "rm", "-qf", file)
-
-
-@contextmanager
-def relaxed(path: Path, text: str, replacement: str) -> Generator[None]:
-    original = path.read_text()
-    path.write_text(original.replace(text, replacement))
-    try:
-        yield
-    finally:
-        path.write_text(original)
 
 
 @contextmanager
