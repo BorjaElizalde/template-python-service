@@ -300,6 +300,9 @@ def check_an_update_across_releases(
 def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None:
     with subtests.test("stack.json names the package"):
         assert stack(project)["package"] == "app"
+    with subtests.test("every script parses"):
+        for script in project.rglob("*.sh"):
+            assert passes("bash", "-n", script)
     with subtests.test("shellcheck passes this template's scripts and the tests'"):
         folders = (ROOT / "template", ROOT / "tests")
         scripts = (path.relative_to(ROOT) for folder in folders for path in folder.rglob("*.sh"))
@@ -557,9 +560,11 @@ def check_duplication(subtests: pytest.Subtests, project: Path) -> None:
         + "\n\n# jscpd:ignore-end\n"
     )
     app_copies = project / "app/copies.py"
-    with subtests.test("make duplication fails a 10-line block written twice but not a 9-line one"):
+    with subtests.test(
+        "a 10-line block written twice fails make duplication, and a 9-line one passes make gate"
+    ):
         assert not make_with(project, "duplication", written(app_copies, copies))
-        assert make_with(project, "duplication", written(app_copies, twice(9)))
+        assert make_with(project, "gate", written(app_copies, twice(9)))
     with subtests.test("the same file passes make gate with its copy between the markers"):
         assert make_with(project, "gate", written(app_copies, marked))
     with subtests.test("a block written twice in tests/ passes make gate"):
@@ -595,13 +600,17 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
     git(project, "add", "-A")
     with subtests.test("pre-commit passes on a new project"):
         assert passes("uv", "run", "pre-commit", "run", "--all-files", cwd=project)
+    # Each check passes a clean file first, since a hook id that names no hook fails every file.
+    whitespace = ("--config", "pre-commit.base.yaml", "trailing-whitespace")
+    with subtests.test("pre-commit trims trailing whitespace"):
+        assert pre_commit_with(project, "app/trimmed.py", "x = 1\n", *whitespace)
+        assert not pre_commit_with(project, "app/spaced.py", "x = 1   \n", *whitespace)
     # The secrets are made at run time, so this file holds none for a scanner to find.
     token = f"ghp_{secrets.token_hex(18)}"
     leaked = f'TOKEN = "{token}"\n'
     key = base64.encodebytes(secrets.token_bytes(900)).decode()
     private_key = f"-----BEGIN RSA PRIVATE KEY-----\n{key}-----END RSA PRIVATE KEY-----\n"
     gitleaks = ("--config", "pre-commit.base.yaml", "gitleaks")
-    # Each check passes a clean file first, since a hook id that names no hook fails every file.
     with subtests.test(
         "pre-commit's gitleaks stops a secret in a Python file and in a file of another type"
     ):
