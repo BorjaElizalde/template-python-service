@@ -11,7 +11,7 @@ set -u
 # The render's answers: KEY=VALUE lines, with no code in them to check. Tried pointing shellcheck
 # at the file with source= and -x, but it would then check data, not code.
 # shellcheck disable=SC1091
-. "$(cd "$(dirname "$0")/.." && pwd)/agentic.conf"
+. "$(dirname "$0")/../agentic.conf"
 
 FILE_PATH="$(jq -r '.tool_input.file_path')"
 

@@ -6,7 +6,7 @@
 # Every function here runs: any_segment calls each segment_* check by the name it is given, and the
 # checks call the rest. Tried one directive on each segment_* check, but their helpers stay flagged.
 # shellcheck disable=SC2329
-set -u
+set -uo pipefail
 
 COMMAND="$(jq -r '.tool_input.command')"
 
@@ -49,7 +49,10 @@ RE_API_GRAPHQL_MERGE='mergePullRequest|enablePullRequestAutoMerge'
 RE_GH_URL='github\.com[:/]+([^/]+/[^/]+)$'
 RE_WRAPPER='(^|[[:space:]])((ba)?sh[[:space:]]+-c|eval)[[:space:]]+'
 
-block() { echo "Blocked: $1" >&2; exit 2; }
+block() {
+  echo "Blocked: $1" >&2
+  exit 2
+}
 
 # Does ONE shell segment push to a protected branch? `bare` has each quoted span replaced by a `_`
 # word, so prose can never qualify a segment as a push; `lit` keeps that content with only the
@@ -134,7 +137,7 @@ segment_merges_protected() {
   fi
   [[ "$base" =~ $RE_PROT_BRANCH ]] || return 1
   case "$head>$base" in
-    "develop>staging"|"staging>main")
+    "develop>staging" | "staging>main")
       [ "$strategy" = merge ] && return 1
       MERGE_WHY="merging the promotion $head → $base as a squash. A squash gives $base commits $head never had, so the branches drift apart and the next promotion conflicts: merge it with --merge."
       return 0
@@ -201,7 +204,12 @@ any_segment() {
       case "$ch" in
         '"') state=dq ;;
         "'") state=sq ;;
-        "$BS") nx="${rest:0:1}"; rest="${rest:1}"; bare+="$nx"; lit+="$nx" ;;
+        "$BS")
+          nx="${rest:0:1}"
+          rest="${rest:1}"
+          bare+="$nx"
+          lit+="$nx"
+          ;;
         *)
           "$check" "$bare" "$lit" && return 0
           bare=""
@@ -212,7 +220,9 @@ any_segment() {
       bare+="_"
       lit+="$chunk"
       if [ "$state" = dq ] && [ "$ch" = "$BS" ]; then
-        nx="${rest:0:1}"; rest="${rest:1}"; lit+="$nx"
+        nx="${rest:0:1}"
+        rest="${rest:1}"
+        lit+="$nx"
       else
         state=none
       fi
@@ -239,8 +249,10 @@ if [[ "$COMMAND" =~ $RE_PUSH ]]; then
   AFTER="${COMMAND#*push}"
   if ! [[ "$AFTER" =~ $RE_TWOTOKENS ]]; then
     DIR="."
-    if   [[ "$COMMAND" =~ $RE_DIR_C ]];  then DIR="${BASH_REMATCH[1]}"
-    elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then DIR="${BASH_REMATCH[2]}"
+    if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
+      DIR="${BASH_REMATCH[1]}"
+    elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
+      DIR="${BASH_REMATCH[2]}"
     fi
     BR="$(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
     [[ "$BR" =~ $RE_PROT_BRANCH ]] && block "current branch '$BR' is protected; direct push is disabled. Open a PR instead."
@@ -275,8 +287,10 @@ fi
 # git-common-dir only in the primary checkout.
 if [[ "$COMMAND" =~ $RE_COMMIT ]]; then
   DIR="."
-  if   [[ "$COMMAND" =~ $RE_DIR_C ]];  then DIR="${BASH_REMATCH[1]}"
-  elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then DIR="${BASH_REMATCH[2]}"
+  if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
+    DIR="${BASH_REMATCH[1]}"
+  elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
+    DIR="${BASH_REMATCH[2]}"
   fi
   GD="$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null || true)"
   CD="$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
