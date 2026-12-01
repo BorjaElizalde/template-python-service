@@ -123,9 +123,13 @@ under a name the template doesn't use is the project's, and an update keeps it.
   matches, take that pattern off: answer the question again on `uvx copier update`.
 - **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
 - **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
-  `.claude/rules/`. The main session and each task session load them.
+  `.claude/rules/`. The main session and each task session load them. A step of the project's own
+  in the task flow, such as one more reviewer, is an agent and a rule without `paths:` that tells a
+  task session when to run it.
 - **`CLAUDE.md`**: the project's. The template writes none.
 - **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks
   add to the template's. `make claude` and the task sessions load it. A session started with plain
-  `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values.
+  `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values. A
+  hook that must run in every session, however it starts, goes in a plugin of the project's own: a
+  folder under `.claude/skills/` with `.claude-plugin/plugin.json` and `hooks/hooks.json`.
 - **Practice checks**: a project can't add its own yet. Ask for it in the template.
