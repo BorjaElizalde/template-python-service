@@ -1,0 +1,9 @@
+# From the python-service template: change the template, not this copy.
+name: Gate
+description: Install uv, which runs each tool of make gate, then run make gate.
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+    - run: make gate
+      shell: bash

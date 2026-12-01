@@ -12,7 +12,10 @@
 set -u -o pipefail
 
 pr=${1:-}
-[[ -n "$pr" ]] || { printf 'Usage: %s <pr-number>\n' "$0" >&2; exit 2; }
+[[ -n "$pr" ]] || {
+  printf 'Usage: %s <pr-number>\n' "$0" >&2
+  exit 2
+}
 
 interval=30
 grace=300     # a configured workflow registers its checks well inside 5 minutes
@@ -26,7 +29,7 @@ while :; do
     >/dev/null 2>&1; then
     # A transient gh failure must never read as "this PR has no branch-protection", so grace applies
     # only until the first sighting.
-    if (( seen == 0 && SECONDS > grace )); then
+    if ((seen == 0 && SECONDS > grace)); then
       printf 'No branch-protection check registered on PR #%s within %ss.\n' "$pr" "$grace"
       exit 3
     fi
@@ -39,7 +42,7 @@ while :; do
     fi
   fi
 
-  if (( SECONDS > deadline )); then
+  if ((SECONDS > deadline)); then
     printf 'PR #%s still has pending checks after %ss.\n' "$pr" "$deadline"
     exit 2
   fi
