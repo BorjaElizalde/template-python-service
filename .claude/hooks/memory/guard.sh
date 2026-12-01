@@ -29,7 +29,7 @@ COMMAND="$(jq -r '.tool_input.command' <<<"$payload")"
 # cwd, which is what a relative path inside the command resolves against. Not the project root.
 CWD="$(jq -r '.cwd' <<<"$payload")"
 
-absolutize() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$CWD" "$1" ;; esac; }
+absolutize() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$CWD" "$1" ;; esac }
 
 # A substring test both misses (`git  commit`, `git -c user.name=z commit`, `bash -c "git commit"`)
 # and over-fires (`git log --grep="git commit"`, which would run the whole scan), so a quote
@@ -50,12 +50,12 @@ fi
 root="$(git -C "$target" rev-parse --show-toplevel 2>/dev/null)" || root=""
 [ -n "$root" ] || root="$CLAUDE_PROJECT_DIR"
 # A commit in a different repo (a submodule, a scratchpad) is not this guard's business.
-[ "$(common_dir_of "$root")" = "$THIS_REPO" ] || exit 0
+repo="$(common_dir_of "$root")" && [ "$repo" = "$THIS_REPO" ] || exit 0
 
 dirty=()
 for store in "$root/.claude/memory" "$root"/.claude/agent-memory/*/; do
   [ -d "$store" ] || continue
-  [ -n "$(git -C "$root" status --porcelain -- "$store" 2>/dev/null)" ] || continue
+  changes="$(git -C "$root" status --porcelain -- "$store" 2>/dev/null)" && [ -n "$changes" ] || continue
   dirty+=("$store")
 done
 [ ${#dirty[@]} -gt 0 ] || exit 0

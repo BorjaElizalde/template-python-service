@@ -26,9 +26,9 @@ top_dirs() { git -C "$1" ls-files | sed -n 's#/.*##p' | sort -u; }
 second_dirs() { git -C "$1" ls-files | awk -F/ 'NF > 2 { print $2 }' | sort -u; }
 ere_alternation() { sed 's/[.[\*^()+?{|$]/\\&/g' | paste -sd '|' -; }
 
-# The paths a note cites, one per line. A function, not a block inside the loop's <( ): bash 3.2
-# can mis-parse such a block and then feed the loop nothing, so a broken extraction would read as a
-# clean store; a function body is parsed with the script, so a fault stops the checker instead.
+# The paths a note cites, one per line. A function, not a block inside a command substitution: bash
+# 3.2 can mis-parse such a block and then feed the loop nothing, so a broken extraction would read as
+# a clean store; a function body is parsed with the script, so a fault stops the checker instead.
 # Top-level folders count only at a path boundary: a sibling repository's paths are legitimately
 # absent here, and without the leading guard `sibling/.github/…` would be chopped into a
 # `.github/…` reference this repo does not have. Second-level segments also occur mid-path
@@ -43,16 +43,28 @@ cited_paths() {
 
 resolve_path() {
   local repo="$1" c="$2" top
-  [ -e "$repo/$c" ] && { printf '%s' "$c"; return; }
-  grep -qxF -- "${c%%/*}" <<<"$TOP_DIRS" && { printf ''; return; }
+  [ -e "$repo/$c" ] && {
+    printf '%s' "$c"
+    return
+  }
+  grep -qxF -- "${c%%/*}" <<<"$TOP_DIRS" && {
+    printf ''
+    return
+  }
   while IFS= read -r top; do
-    [ -n "$top" ] && [ -e "$repo/$top/$c" ] && { printf '%s' "$top/$c"; return; }
+    [ -n "$top" ] && [ -e "$repo/$top/$c" ] && {
+      printf '%s' "$top/$c"
+      return
+    }
   done <<<"$TOP_DIRS"
   printf ''
 }
 
 # cites_symbol <path> <repo>: a name with no extension under a folder that exists names a symbol.
-cites_symbol() { [[ "$(basename "$1")" != *.* ]] && [ -n "$(resolve_path "$2" "$(dirname "$1")")" ]; }
+cites_symbol() {
+  local folder
+  [[ "$(basename "$1")" != *.* ]] && folder="$(resolve_path "$2" "$(dirname "$1")")" && [ -n "$folder" ]
+}
 
 # Every store writes a topic's type as Claude Code does: one of its four kinds, under `metadata:`.
 # The parser tolerates trailing whitespace and optional quotes: a value that visibly declares a type
@@ -69,7 +81,7 @@ topic_memory_type() {
     }
   ' "$1")"
   case "$v" in
-    user|feedback|project|reference) printf '%s' "$v" ;;
+    user | feedback | project | reference) printf '%s' "$v" ;;
     *) printf '' ;;
   esac
 }
@@ -88,12 +100,15 @@ check_index_shape() {
     [[ "$line" =~ $RE_INDEX_LINK ]] && continue
     printf -v "$hard_ref" '%s  [index-detail] MEMORY.md:%s must be a heading, a blank line, or a bullet link optionally followed by " — hook"\n' "${!hard_ref}" "$n"
     fail=1
-  done < "$f"
+  done <"$f"
 }
 
 check_store() {
   local store="${1%/}"
-  [ -d "$store" ] || { echo "SKIP (not a dir): $store"; return; }
+  [ -d "$store" ] || {
+    echo "SKIP (not a dir): $store"
+    return
+  }
 
   local repo branch topics lines status_line status path
   repo="$(git -C "$store" rev-parse --show-toplevel 2>/dev/null)" || {
@@ -110,7 +125,7 @@ check_store() {
   echo "   repo:  $repo  (branch: ${branch:-?})"
 
   if [ -f "$store/MEMORY.md" ]; then
-    lines="$(wc -l < "$store/MEMORY.md" | tr -d ' ')"
+    lines="$(wc -l <"$store/MEMORY.md" | tr -d ' ')"
     echo "   MEMORY.md: ${lines} lines (cap 200)"
     if [ "$lines" -gt 200 ]; then
       echo "   [BLOCKING] MEMORY.md exceeds 200 lines"
@@ -125,6 +140,10 @@ check_store() {
     warn=1
   fi
 
+  # -uall, because git collapses a wholly-untracked directory to `?? <dir>/`, which fails the *.md
+  # test below — so a brand-new agent store's notes would slip through entirely.
+  local status_lines
+  status_lines="$(git -C "$repo" status --short -uall -- "$store" 2>/dev/null)"
   while IFS= read -r status_line; do
     [ -n "$status_line" ] || continue
     status="${status_line:0:2}"
@@ -133,12 +152,10 @@ check_store() {
       echo "   [BLOCKING] untracked memory file: $path"
       fail=1
     fi
-    # -uall, because git collapses a wholly-untracked directory to `?? <dir>/`, which fails the
-    # *.md test above — so a brand-new agent store's notes would slip through entirely.
-  done < <(git -C "$repo" status --short -uall -- "$store" 2>/dev/null)
+  done <<<"$status_lines"
   echo
 
-  local f name hard adv p clean base hist elsewhere dirhit memory_type idx lk topic_lines
+  local f name hard adv p clean base hist elsewhere dirhit memory_type idx lk topic_lines cited resolved links indexed
   for f in "$store"/*.md; do
     [ -f "$f" ] || continue
     name="$(basename "$f")"
@@ -154,18 +171,20 @@ check_store() {
         fail=1
       fi
 
-      topic_lines="$(wc -l < "$f" | tr -d ' ')"
+      topic_lines="$(wc -l <"$f" | tr -d ' ')"
       if [ "$topic_lines" -gt 50 ]; then
         adv+="  [size] $name is ${topic_lines} lines; a note this long is usually an inventory"$'\n'
         warn=1
       fi
     fi
 
+    cited="$(cited_paths "$f" "$top_re" "$second_re")"
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       clean="$(strip_ref "$p")"
       [ -n "$clean" ] || continue
-      [ -n "$(resolve_path "$repo" "$clean")" ] && continue
+      resolved="$(resolve_path "$repo" "$clean")"
+      [ -n "$resolved" ] && continue
 
       cites_symbol "$clean" "$repo" && continue
       base="$(basename "$clean")"
@@ -183,21 +202,23 @@ check_store() {
         hard+="  [off-branch] $p  (not on this branch; re-point, rewrite, or delete)"$'\n'
       fi
       fail=1
-    done < <(cited_paths "$f" "$top_re" "$second_re")
+    done <<<"$cited"
 
+    links="$(grep -oE '\[\[[a-z0-9-]+\]\]' "$f" | sed -E 's/\[\[|\]\]//g' | sort -u)"
     while IFS= read -r lk; do
       [ -n "$lk" ] || continue
       [ -f "$store/$lk.md" ] && continue
       hard+="  [deadlink]   [[$lk]] (no $lk.md in store)"$'\n'
       fail=1
-    done < <(grep -oE '\[\[[a-z0-9-]+\]\]' "$f" | sed -E 's/\[\[|\]\]//g' | sort -u)
+    done <<<"$links"
 
+    indexed="$(grep -oE '\]\([a-z0-9_-]+\.md\)' "$f" | sed -E 's/^\]\(|\)$//g' | sort -u)"
     while IFS= read -r idx; do
       [ -n "$idx" ] || continue
       [ -f "$store/$idx" ] && continue
       hard+="  [deadindex]  ($idx) (index points to missing file)"$'\n'
       fail=1
-    done < <(grep -oE '\]\([a-z0-9_-]+\.md\)' "$f" | sed -E 's/^\]\(|\)$//g' | sort -u)
+    done <<<"$indexed"
 
     if grep -Eq '(AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' "$f"; then
       hard+="  [SECRET]     possible secret/token value present; remove"$'\n'
@@ -228,7 +249,10 @@ Memory findings are mechanical: a path, link, index entry, or type declaration t
 EOF
 }
 
-[ $# -ge 1 ] || { echo "usage: $0 <store-dir> [<store-dir> ...]"; exit 2; }
+[ $# -ge 1 ] || {
+  echo "usage: $0 <store-dir> [<store-dir> ...]"
+  exit 2
+}
 
 for s in "$@"; do
   check_store "$s"

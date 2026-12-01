@@ -9,7 +9,10 @@ set -u -o pipefail
 
 workflow=${1:-}
 sha=${2:-}
-[[ -n "$workflow" && -n "$sha" ]] || { printf 'Usage: %s <workflow-name> <commit-sha>\n' "$0" >&2; exit 2; }
+[[ -n "$workflow" && -n "$sha" ]] || {
+  printf 'Usage: %s <workflow-name> <commit-sha>\n' "$0" >&2
+  exit 2
+}
 
 grace=300
 
@@ -17,7 +20,7 @@ while :; do
   id=$(gh run list --workflow "$workflow" --commit "$sha" --limit 1 --json databaseId \
     --jq '.[0].databaseId' 2>/dev/null)
   [[ -n "${id:-}" && "$id" != "null" ]] && break
-  if (( SECONDS > grace )); then
+  if ((SECONDS > grace)); then
     printf 'No %s run registered for %s within %ss.\n' "$workflow" "$sha" "$grace" >&2
     exit 2
   fi

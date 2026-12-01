@@ -16,9 +16,9 @@ tree_fingerprint() {
   gate_index=$(mktemp "${TMPDIR:-/tmp}/gate-index.XXXXXX") || return 2
   rm -f "$gate_index"
 
-  if ! GIT_INDEX_FILE="$gate_index" git read-tree HEAD \
-    || ! GIT_INDEX_FILE="$gate_index" git add --all \
-    || ! gate_tree=$(GIT_INDEX_FILE="$gate_index" git write-tree); then
+  if ! GIT_INDEX_FILE="$gate_index" git read-tree HEAD ||
+    ! GIT_INDEX_FILE="$gate_index" git add --all ||
+    ! gate_tree=$(GIT_INDEX_FILE="$gate_index" git write-tree); then
     rm -f "$gate_index"
     return 2
   fi

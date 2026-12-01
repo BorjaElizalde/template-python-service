@@ -1,58 +1,66 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# Following the tasks in progress: task.sh status, mark, reply, bar and on-session-start, and the
-# functions only they run.
+# Following the tasks in progress: task.sh status, mark, reply, bar, on-pr-create and
+# on-session-start, and the functions only they run.
+set -euo pipefail
 
 session_line() {
-	running_session "$1" | jq -r '"session " + .status' || echo "no session"
+  running_session "$1" | jq -r '"session " + .status' || echo "no session"
 }
 
 pr_line() {
-	gh pr list --head "$1" --state all --json number,state,isDraft,statusCheckRollup | jq -r -L "$HERE" 'include "task"; pr_line'
+  gh pr list --head "$1" --state all --json number,state,isDraft,statusCheckRollup | jq -r -L "$HERE" 'include "task"; pr_line'
 }
 
 # The time a session in folder $1 last wrote, in seconds since the epoch.
 last_write() {
-	local transcript newest=
-	# Any file is newer than no file. In a folder with no transcript, the pattern stays as it is and
-	# names no file.
-	for transcript in "$(transcript_dir "$1")"/*.jsonl; do
-		if [ "$transcript" -nt "$newest" ]; then newest=$transcript; fi
-	done
-	[ -z "$newest" ] || date -r "$newest" +%s
+  local transcript newest=
+  # Any file is newer than no file. In a folder with no transcript, the pattern stays as it is and
+  # names no file.
+  for transcript in "$(transcript_dir "$1")"/*.jsonl; do
+    if [ "$transcript" -nt "$newest" ]; then newest=$transcript; fi
+  done
+  [ -z "$newest" ] || date -r "$newest" +%s
 }
 
 # The seconds since time $1, a time in seconds since the epoch, or nothing for no time.
 seconds_since() {
-	[ -z "$1" ] || echo $(($(date +%s) - $1))
+  local now
+  [ -n "$1" ] || return 0
+  now=$(date +%s)
+  echo $((now - $1))
 }
 
 active_line() {
-	local age=$1
-	if [ -z "$age" ]; then
-		echo "no transcript"
-	elif [ "$age" -lt 3600 ]; then
-		echo "active $((age / 60)) min ago"
-	elif [ "$age" -lt 86400 ]; then
-		echo "active $((age / 3600)) h ago"
-	else
-		echo "active $((age / 86400)) d ago"
-	fi
+  local age=$1
+  if [ -z "$age" ]; then
+    echo "no transcript"
+  elif [ "$age" -lt 3600 ]; then
+    echo "active $((age / 60)) min ago"
+  elif [ "$age" -lt 86400 ]; then
+    echo "active $((age / 3600)) h ago"
+  else
+    echo "active $((age / 86400)) d ago"
+  fi
 }
 
 status() {
-	if [ -n "$(task_issues)" ]; then
-		echo "In progress:"
-		each_task status_line title
-	fi
-	backlog_lines
+  local issues
+  issues=$(task_issues)
+  if [ -n "$issues" ]; then
+    echo "In progress:"
+    each_task status_line title
+  fi
+  backlog_lines
 }
 
 # A line keeps the whole title, so the reply can say what the issue is: the backlog never goes
 # through the hook, whose bound the task lines' cut is for. gh lists 30 issues unless told more.
 backlog_lines() {
-	gh issue list -R "$ISSUES_REPO" --state open --limit 1000 --json number,title,labels,blockedBy,comments |
-		jq -r -L "$HERE" --argjson tasks "[$(task_issues | paste -sd , -)]" 'include "task"; backlog_lines($tasks)'
+  local tasks
+  tasks=$(task_issues | paste -sd , -)
+  gh issue list -R "$ISSUES_REPO" --state open --limit 1000 --json number,title,labels,blockedBy,comments |
+    jq -r -L "$HERE" --argjson tasks "[$tasks]" 'include "task"; backlog_lines($tasks)'
 }
 
 # A session idle or gone for less than this many minutes since it last wrote is left alone.
@@ -63,12 +71,12 @@ QUIET_MINUTES=10
 # alone, unless its PR is ready and its checks passed or ran no gate: its command then waits for
 # the owner's merge, and the session counts as idle.
 needs_attention() {
-	case $1,$3 in
-	"session waiting,"*) return 0 ;;
-	"session busy,"*" open, checks passed" | "session busy,"*" open, gate not run") ;;
-	"session busy,"*) return 1 ;;
-	esac
-	[ -z "$2" ] || [ "$2" -ge $((QUIET_MINUTES * 60)) ]
+  case $1,$3 in
+    "session waiting,"*) return 0 ;;
+    "session busy,"*" open, checks passed" | "session busy,"*" open, gate not run") ;;
+    "session busy,"*) return 1 ;;
+  esac
+  [ -z "$2" ] || [ "$2" -ge $((QUIET_MINUTES * 60)) ]
 }
 
 # each_task <function> <issue fields> [open]: runs the function once per task in progress, with
@@ -76,49 +84,60 @@ needs_attention() {
 # <last write>. The issue JSON holds only the fields named, since each field costs GitHub time.
 # With open, the fields name state, and a task whose issue is closed is skipped before its PR is
 # read. bash runs a command substitution without errexit, and ignores errexit in a function whose
-# caller tests it, so each read of gh or claude returns its own failure: else a read that fails
-# would leave tasks out.
+# caller tests it, so each read returns its own failure: else a read that fails would leave tasks
+# out. A here-string of nothing still gives the loop one empty line, so no task returns before it.
 each_task() {
-	local issue branch worktree view pr
-	list_sessions || return
-	while read -r issue branch worktree; do
-		view=$(gh issue view "$issue" -R "$ISSUES_REPO" --json "$2") || return
-		if [ "${3:-}" = open ] && [ "$(jq -r .state <<<"$view")" != OPEN ]; then continue; fi
-		pr=$(pr_line "$branch") || return
-		"$1" "$issue" "$view" "$branch" "$pr" "$(session_line "$worktree")" "$(last_write "$worktree")"
-	done < <(task_worktrees)
+  local worktrees issue branch worktree view state pr session write
+  list_sessions || return
+  worktrees=$(task_worktrees) || return
+  [ -n "$worktrees" ] || return 0
+  while read -r issue branch worktree; do
+    view=$(gh issue view "$issue" -R "$ISSUES_REPO" --json "$2") || return
+    if [ "${3:-}" = open ]; then
+      state=$(jq -r .state <<<"$view") || return
+      [ "$state" = OPEN ] || continue
+    fi
+    pr=$(pr_line "$branch") || return
+    session=$(session_line "$worktree") || return
+    write=$(last_write "$worktree") || return
+    "$1" "$issue" "$view" "$branch" "$pr" "$session" "$write" || return
+  done <<<"$worktrees"
 }
 
 status_line() {
-	local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode mark
-	age=$(seconds_since "$6")
-	mode=
-	if [ "$(task_mode "$branch")" = design ]; then mode="design mode, "; fi
-	mark=
-	if needs_attention "$session" "$age" "$pr"; then mark=", needs attention"; fi
-	echo "#$issue $(short_title "$(jq -r .title <<<"$view")"): $mode$session, $pr, $(active_line "$age")$mark"
+  local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode design mark title activity
+  age=$(seconds_since "$6")
+  mode=$(task_mode "$branch")
+  design=
+  if [ "$mode" = design ]; then design="design mode, "; fi
+  mark=
+  if needs_attention "$session" "$age" "$pr"; then mark=", needs attention"; fi
+  title=$(jq -r .title <<<"$view") || return
+  title=$(short_title "$title")
+  activity=$(active_line "$age")
+  echo "#$issue $title: $design$session, $pr, $activity$mark"
 }
 
 pull_develop() {
-	local missing refusal
-	git fetch origin develop -q
-	missing=$(git rev-list --count HEAD..origin/develop)
-	[ "$missing" -gt 0 ] || return 0
-	refusal=$(fast_forward_develop 2>&1) ||
-		echo "The main checkout lacks origin/develop's newest commits ($missing): $refusal"
+  local missing refusal
+  git fetch origin develop -q
+  missing=$(git rev-list --count HEAD..origin/develop)
+  [ "$missing" -gt 0 ] || return 0
+  refusal=$(fast_forward_develop 2>&1) ||
+    echo "The main checkout lacks origin/develop's newest commits ($missing): $refusal"
 }
 
 # The merge's options make git refuse to overwrite any uncommitted, untracked or ignored file.
 fast_forward_develop() {
-	local branch
-	branch=$(git branch --show-current)
-	if [ "$branch" = develop ]; then
-		git merge --ff-only --no-overwrite-ignore --no-autostash -q origin/develop
-	else
-		# The merge would move another branch to develop.
-		echo "it is on ${branch:-no branch}, not on develop"
-		return 1
-	fi
+  local branch
+  branch=$(git branch --show-current)
+  if [ "$branch" = develop ]; then
+    git merge --ff-only --no-overwrite-ignore --no-autostash -q origin/develop
+  else
+    # The merge would move another branch to develop.
+    echo "it is on ${branch:-no branch}, not on develop"
+    return 1
+  fi
 }
 
 # The marks the main session gave, one line each: "<issue> <mark> <state>". It gives 🟢 and 💬 from
@@ -127,96 +146,125 @@ MARKS_FILE=$COMMON_DIR/task-marks
 
 # task_state <session line> <PR line> <last write>: what a mark the main session gives holds for.
 task_state() {
-	echo "$1, $2, $3"
+  echo "$1, $2, $3"
 }
 
 # task_mark <issue> <session line> <PR line> <last write>: the mark the main session gave, while the
 # task's state is the one it was given in; else 🛑 while the task needs attention, else ⏳.
 task_mark() {
-	local state mark
-	state=$(task_state "$2" "$3" "$4")
-	for mark in 🟢 💬; do
-		if grep -qsxF "$1 $mark $state" "$MARKS_FILE"; then
-			echo "$mark"
-			return
-		fi
-	done
-	if needs_attention "$2" "$(seconds_since "$4")" "$3"; then echo 🛑; else echo ⏳; fi
+  local state mark age
+  state=$(task_state "$2" "$3" "$4")
+  for mark in 🟢 💬; do
+    if grep -qsxF "$1 $mark $state" "$MARKS_FILE"; then
+      echo "$mark"
+      return
+    fi
+  done
+  age=$(seconds_since "$4")
+  if needs_attention "$2" "$age" "$3"; then echo 🛑; else echo ⏳; fi
 }
 
 # steps_done <branch> <PR line> <issue JSON>: how many of the steps plan, build, review and merge
 # the task has done. A design task has no steps, so its mark sits in the first column.
 steps_done() {
-	case $1,$2 in
-	design/*) echo 0 ;;
-	*,"no PR") if [ -n "$(plan_urls <<<"$3")" ]; then echo 1; else echo 0; fi ;;
-	*" draft,"*) echo 2 ;;
-	*) echo 3 ;;
-	esac
+  local plans
+  case $1,$2 in
+    design/*) echo 0 ;;
+    *,"no PR")
+      plans=$(plan_urls <<<"$3") || return
+      if [ -n "$plans" ]; then echo 1; else echo 0; fi
+      ;;
+    *" draft,"*) echo 2 ;;
+    *) echo 3 ;;
+  esac
 }
 
 open_task_line() {
-	local issue=$1 view=$2 branch=$3 pr=$4
-	echo "$issue $(task_mark "$issue" "$5" "$pr" "$6") $(steps_done "$branch" "$pr" "$view") $(short_title "$(jq -r .title <<<"$view")")"
+  local issue=$1 view=$2 branch=$3 pr=$4 mark steps title
+  mark=$(task_mark "$issue" "$5" "$pr" "$6")
+  steps=$(steps_done "$branch" "$pr" "$view") || return
+  title=$(jq -r .title <<<"$view") || return
+  title=$(short_title "$title")
+  echo "$issue $mark $steps $title"
 }
 
 # One line per task whose issue is open: "<issue> <mark> <steps done> <title>". A merged PR closes
 # its issue, and its task then waits only for the cleanup.
 open_tasks() {
-	each_task open_task_line state,title,comments open
+  each_task open_task_line state,title,comments open
 }
 
 # The bar of the repository's tmux: each mark with its tasks, then how many tasks need the owner.
 # tmux shows only what the command prints, so a read that fails says so there.
 bar() {
-	local tasks
-	if ! tasks=$(open_tasks); then
-		echo "The bar could not read the tasks."
-		return
-	fi
-	printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; bar'
+  local tasks
+  if ! tasks=$(open_tasks); then
+    echo "The bar could not read the tasks."
+    return
+  fi
+  printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; bar'
 }
 
 # The lines the status reply takes from the marks: how many tasks need the owner; the table, a row
 # per task in the bar's order, with a ✓ under each step done and the mark under the step the task
 # is at; and the legend.
 reply() {
-	local tasks
-	tasks=$(open_tasks)
-	printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; reply'
+  local tasks
+  tasks=$(open_tasks)
+  printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; reply'
 }
 
 # mark [<issue> 🟢|💬]...: the marks the main session gives, which replace those it gave before.
 # The bar shows them at once.
 mark() {
-	local worktree pr given=
-	list_sessions
-	while [ $# -ge 2 ]; do
-		case $2 in 🟢 | 💬) ;; *) die "the main session gives 🟢 or 💬, not $2: a task's state gives 🛑 and ⏳" ;; esac
-		worktree=$(issue_worktree "$1") || die "issue $1 has no task in progress"
-		pr=$(pr_line "$(git -C "$worktree" branch --show-current)")
-		given+="$1 $2 $(task_state "$(session_line "$worktree")" "$pr" "$(last_write "$worktree")")"$'\n'
-		shift 2
-	done
-	[ $# -eq 0 ] || die "$USAGE"
-	printf '%s' "$given" >"$MARKS_FILE"
-	refresh_bar
+  local worktree branch pr session write state given=
+  list_sessions
+  while [ $# -ge 2 ]; do
+    case $2 in 🟢 | 💬) ;; *) die "the main session gives 🟢 or 💬, not $2: a task's state gives 🛑 and ⏳" ;; esac
+    worktree=$(issue_worktree "$1") || die "issue $1 has no task in progress"
+    branch=$(git -C "$worktree" branch --show-current)
+    pr=$(pr_line "$branch")
+    session=$(session_line "$worktree")
+    write=$(last_write "$worktree")
+    state=$(task_state "$session" "$pr" "$write")
+    given+="$1 $2 $state"$'\n'
+    shift 2
+  done
+  [ $# -eq 0 ] || die "$USAGE"
+  printf '%s' "$given" >"$MARKS_FILE"
+  refresh_bar
 }
 
 # Each terminal attached to the repository's tmux runs the bar's command again. Where no tmux runs,
 # no bar shows.
 refresh_bar() {
-	local client
-	for client in $(tmux -L "$REPO_NAME" list-clients -F '#{client_name}' 2>/dev/null); do
-		tmux -L "$REPO_NAME" refresh-client -S -t "$client"
-	done
+  local client
+  for client in $(tmux -L "$REPO_NAME" list-clients -F '#{client_name}' 2>/dev/null); do
+    tmux -L "$REPO_NAME" refresh-client -S -t "$client"
+  done
+}
+
+# A task session's PostToolUse hook runs this after each of its gh pr create calls that succeeds,
+# with the hook's input on stdin, so that the session's window shows the PR from the moment it
+# opens. gh pr create prints the PR's URL.
+on_pr_create() {
+  local pr branch issue name
+  pr=$(jq -r '.tool_response.stdout | capture("/pull/(?<number>[0-9]+)").number')
+  # Claude Code runs the hook after any Bash command it cannot split, whatever the command.
+  [ -n "$pr" ] || return 0
+  branch=$(git -C "$CHECKOUT" branch --show-current)
+  issue=${branch#*/}
+  name=$(window_name "${issue%%-*}" "$pr")
+  tmux -L "$REPO_NAME" rename-window -t "$TMUX_PANE" "$name"
 }
 
 # A hook can't call a skill, only add to the context. It says nothing in a task worktree, so task
 # sessions start untouched.
 on_session_start() {
-	[ "$(git -C "$CHECKOUT" rev-parse --absolute-git-dir)" = \
-		"$(git -C "$CHECKOUT" rev-parse --path-format=absolute --git-common-dir)" ] || return 0
-	[ -n "$(task_issues)" ] || return 0
-	echo "In your first reply, report the status to the owner through /task:status."
+  local git_dir issues
+  git_dir=$(git -C "$CHECKOUT" rev-parse --absolute-git-dir)
+  [ "$git_dir" = "$COMMON_DIR" ] || return 0
+  issues=$(task_issues)
+  [ -n "$issues" ] || return 0
+  echo "In your first reply, report the status to the owner through /task:status."
 }

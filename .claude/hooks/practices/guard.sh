@@ -27,8 +27,10 @@ REAL="$(cd "$d" && pwd -P)${FILE_PATH#"$d"}"
 REL="${REAL#"$TOP"/}"
 
 # jq reads the file before the edit itself: a file passed as an argument fails past the limit on
-# one argument's size.
-EDIT="$(jq -c -L "$HERE" --rawfile old_file <(cat -- "$FILE_PATH" 2>/dev/null) --arg rel "$REL" \
+# one argument's size. A file the edit creates reads as empty.
+OLD_FILE="$FILE_PATH"
+[ -f "$FILE_PATH" ] || OLD_FILE=/dev/null
+EDIT="$(jq -c -L "$HERE" --rawfile old_file "$OLD_FILE" --arg rel "$REL" \
   'include "guard"; edit_context($old_file; $rel)' <<<"$PAYLOAD")" || exit 1
 FINDINGS="$(bash "$CHECKS" <<<"$EDIT")" || exit 1
 jq -s -L "$HERE" 'include "guard"; answer' <<<"$FINDINGS" || exit 1

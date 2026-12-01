@@ -10,6 +10,18 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(gh pr create *)",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/task/scripts/task.sh\" on-pr-create"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
