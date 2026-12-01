@@ -38,9 +38,11 @@ parts:
   # Every part, so an update gives a project copied before this question every part it had.
   default: [api, batch, database]
 
-test_boundaries:
+# Copier takes this question whole, so it repeats template-agentic's type and help.
+gate_paths_ignore:
   type: yaml
-  help: Calls that also count as a test boundary, beyond those of the parts picked (e.g. a release step's entry point, as module.function)
-  default: []
-  validator: >-
-    {% if test_boundaries is string %}Give a list of calls{% endif %}
+  help: The files that no check reads, each GitHub paths-ignore pattern mapped to its reason. A PR that changes only these files gets no Gate run. Leave it empty where a ruleset requires the gate.
+  default:
+    "**.md": no check reads Markdown
+    "**.ipynb": no check reads them. Tried notebooks/**, but it has .py files.
+    ".claude/*/**": the harness; updates gate it. Tried .claude/**, but make reads agentic.mk.

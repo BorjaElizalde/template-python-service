@@ -15,9 +15,9 @@ paths:
 
 # Skipped checks
 
-- Python's skipped checks are `# noqa`, `# type: ignore`, `# pyright: ignore`, `# nosec`,
-  `# pragma: no cover`, `# fmt: skip/off`, a pytest skip, a warning filter other than `error`
-  set in Python (a `pytest.mark.filterwarnings` mark, or a conftest's
+- Python's skipped checks are `# noqa`, `# pyright: ignore`, `# nosec`, `# pragma: no cover`,
+  `# fmt: skip/off`, a pytest skip, a warning filter other than `error` set in Python (a
+  `pytest.mark.filterwarnings` mark, or a conftest's
   `config.addinivalue_line("filterwarnings", ...)`), and `# jscpd:ignore-start` through
   `# jscpd:ignore-end` around a copy. The docs to read first are those of ruff, basedpyright,
   bandit, pytest and jscpd. A rule's documented fix is often a Python idiom, such as
@@ -30,11 +30,6 @@ paths:
   # Tried logging.exception, which BLE001 accepts, but async code logs with await log.aerror.
   except Exception as e:  # noqa: BLE001
   ```
-- CI's ruff, basedpyright, bandit, jscpd and pytest read only CI's own settings. A setting of
-  theirs in `pyproject.toml` or in another settings file of the project's applies to `make gate`
-  only. So an exception set there, such as a ruff `ignore` or `per-file-ignores` entry, passes
-  `make gate` and fails CI. An exception goes in the code: a skipped check on its line, or
-  `# ruff: noqa: <code>` at the top of a file for the whole file
 - The secret scan, gitleaks, skips a finding whose line holds `gitleaks:allow`, in a file of any
   type, and one whose fingerprint `.gitleaksignore` lists. In `.gitleaks.toml`, an entry under
   `commits`, `paths`, `regexes` or `stopwords` skips the findings it matches, one under
@@ -50,7 +45,3 @@ paths:
   then ignore their settings in `pyproject.toml`. So any edit to one of these files can switch a
   check off, and it gives a reason, whatever it changes. The reason goes on `#` comment lines of
   their own: bandit and pytest read a `#` after an INI entry as part of its value
-- The practices hook (`.claude/hooks/practices/`) stops an edit that adds a skipped check or
-  loosens a config without the rule code or without a reason in the form the general rules give,
-  and its message repeats that rule's steps. The hook checks only the form; review judges whether
-  the reason holds

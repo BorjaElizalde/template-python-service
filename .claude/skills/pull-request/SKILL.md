@@ -15,26 +15,33 @@ description: Use when committed and validated feature-branch work is ready for a
 
 1. Stop on `develop`, `staging`, or `main`; a dirty tree; or an empty diff from `origin/develop`.
 2. Require a current-session green `/gate` result for the current tree fingerprint. Stop if absent.
-3. Look for an open PR with the same head and base: step 6 updates it and creates no duplicate.
+3. Look for an open PR with the same head and base, so that no duplicate opens.
 4. Bring the branch up to date with `git fetch origin develop`, then
    `git merge --no-edit origin/develop`: a PR whose branch lacks `develop`'s newest commits opens
-   with a failed `up-to-date` check. When the merge changes the tree or stops on a conflict, stop
-   and report it: the gate must pass on the result first.
+   with a failed `up-to-date` check. A clean merge needs no gate before the push: CI's gate checks
+   the head the PR has when it is ready. When the merge stops on a conflict, resolve it, pass
+   `/gate` on the result, then commit the merge.
 5. Push with `git push -u origin HEAD`: a new worktree's branch tracks its base,
    `origin/develop`, until then.
 6. Read `git diff origin/develop...HEAD` and, when the branch is named `<type>/<n>-<slug>`, its
-   task issue: `gh issue view <n> -R BorjaElizalde/template-python-service --json title,body,comments`. Read
-   `.claude/rules/writing.md`, and write the PR's text as it says. Then run
-   `gh pr create --base develop --draft`, or `gh pr edit <n>` on the PR that step 3 found, with an
+   task issue: `gh issue view <n> -R BorjaElizalde/template-python-service --json title,body,comments`. Write the
+   PR's text as the writing rule in `.claude/rules/` says. Then run
+   `gh pr create --base develop --draft`, or `gh pr edit <n>` on the open PR, with an
    imperative title (≤72 characters) and a body a person can follow without the diff open:
    - Open with why the PR exists: the problem it solves, or the need behind it.
    - Then say what it changes, in plain prose.
-   - Where the change departs from the task's plan, the issue's comment headed `Plan`, say where
-     and why. The plan's `Changes` say what changed since the session first posted it.
    - Leave out a test plan and the gate result.
    - On a `<type>/<n>-<slug>` branch, add `Closes BorjaElizalde/template-python-service#<n>`: task issues
      live in that repo.
 7. Mark the PR ready with `gh pr ready <n>`, unless the caller said to stop before this step: a
    task's session does, until its review steps end. Until then the PR is a draft, which nobody
    can merge and the gate skips: the gate runs on the head the PR has when it is marked ready.
-8. Return the PR URL.
+8. Stay with the PR until it merges: run `bash "${CLAUDE_SKILL_DIR}/scripts/await-pr.sh" <n>` in
+   the background, then return the PR URL and say that the PR waits for the owner's merge. The
+   script ends, and Claude Code wakes this session, when the PR merges or closes or a check on its
+   head fails. A push to `develop` fails the `up-to-date` check of each PR that lacks its commits.
+   - On a merged or closed PR, stop.
+   - On failed checks, read them with `gh pr checks <n>`. When a check other than `up-to-date`
+     failed, fix it, commit the fix and pass `/gate`. Then do steps 4 and 5 again, and this step.
+     When they push no new head, stop and report the failed checks instead: the script would end
+     at once on the same checks.

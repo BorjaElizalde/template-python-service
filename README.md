@@ -2,8 +2,8 @@
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a Python
 service. Each release bundles the Claude Code harness of `template-agentic` and adds the Python
-layer: the Python rules and practice checks, a ruff format hook, `make gate`, the checks CI runs on
-each PR, commit hooks, and the ruff, basedpyright and jscpd settings every Python service shares.
+layer: the Python rules and practice checks, a ruff format hook, `make gate`, which CI runs,
+commit hooks, and the ruff, basedpyright and jscpd settings every Python service shares.
 
 ## Set up the machine
 
@@ -58,15 +58,13 @@ uvx copier update -a .copier-answers.python-service.yaml
 
 With Renovate, each release comes as an update PR.
 
-The template writes five files once and never updates them, so they are the project's: `Makefile`,
-`pyproject.toml`, `.gitignore`, `renovate.json` and `.claude/memory/MEMORY.md`. A first copy keeps
-the ones the repository already has. Merge the template's copy into each, from `template/` at the
-release's tag; for `pyproject.toml`, that is its `requires-python`, its `[tool.ruff]` and
-`[tool.basedpyright]` tables and its `dev` dependency group. Then delete the targets and settings
-that `python.mk`, `.claude/agentic.mk`, `ruff.base.toml` and `basedpyright.base.json` hold. Do the
-same when an update brings a target the `Makefile` already has, such as `claude` or `help`. A first
-copy writes the template's `.pre-commit-config.yaml`: put the repository's own hooks back after
-`template-hooks`, and leave out those that `pre-commit.base.yaml` already runs.
+The template writes these files once and never updates them, so they are the project's: `Makefile`,
+`pyproject.toml`, `.gitignore`, `renovate.json`, `.claude/memory/MEMORY.md` and
+`.claude/settings.project.json`. A first copy keeps the ones the repository already has. Merge the
+template's copy into each, from `template/` at the release's tag. Then delete each target and
+setting that the template already defines. Do the same when an update brings a target the `Makefile`
+already has. A first copy writes the template's `.pre-commit-config.yaml`: put the repository's own
+hooks back after `template-hooks`, and leave out those it already runs.
 
 Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
 default branch:
@@ -111,28 +109,27 @@ run `make claude` in the repository.
 
 ## Extend
 
-Apart from the project's five files and its own hooks in `.pre-commit-config.yaml`, every file the
-template writes is the template's: change it there, not in the project. CI checks with the
-template's settings, not the project's: a setting the project adds for ruff, basedpyright, bandit,
-jscpd or pytest applies to `make gate` only. Coverage is the one exception: its settings in
-`pyproject.toml`, a floor among them, apply in CI too.
+Apart from the files it writes once and the project's hooks in `.pre-commit-config.yaml`, every file
+the template writes is the template's: change it there, not in the project. A file the project adds
+under a name the template doesn't use is the project's, and an update keeps it.
 
-- **ruff**, under `[tool.ruff.lint]` in `pyproject.toml`: add rules with `extend-select` and
-  banned APIs with `extend-banned-api`. Never use `select` or `banned-api`: each replaces the
-  shared list. An exception goes in the code, as `# noqa: <code>` on its line or
-  `# ruff: noqa: <code>` at the top of its file, with the reason
-  `.claude/rules/skipped-checks.md` asks for. An `ignore` or `per-file-ignores` entry in
-  `pyproject.toml` passes `make gate` and fails CI.
-- **basedpyright**, in `pyproject.toml`: an override applies to `make gate` only.
+- **ruff** and **basedpyright**: their settings go in `pyproject.toml`.
 - **jscpd**: a copy that must stay goes between `# jscpd:ignore-start` and `# jscpd:ignore-end`,
-  with the reason `.claude/rules/skipped-checks.md` asks for.
+  with the reason the rules in `.claude/rules/` ask for.
 - **gitleaks**: a finding that holds no secret goes in `.gitleaksignore` as the fingerprint gitleaks
-  prints, with the reason `.claude/rules/skipped-checks.md` asks for on the comment lines above it.
+  prints, with the reason the rules in `.claude/rules/` ask for.
 - **The gate**, in the `Makefile`: add a check as one more prerequisite, `gate: my-check`, without
-  redefining `gate`. It runs in `make gate` only, not in CI.
-- **Commit hooks**, in `.pre-commit-config.yaml`: add the project's own hooks after
-  `template-hooks`, which runs the template's hooks from `pre-commit.base.yaml`.
-- **Tests**: with no `tests/` folder, `make gate` and CI skip pytest. An empty `tests/` fails both.
-  A pytest setting the tests need, such as a custom mark, goes in `tests/conftest.py`, which CI
-  also runs: for a mark, `config.addinivalue_line("markers", "<name>: <meaning>")` in
-  `pytest_configure`.
+  redefining `gate`. When the check reads a file that a pattern of the `gate_paths_ignore` answer
+  matches, take that pattern off: answer the question again on `uvx copier update`.
+- **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
+- **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
+  `.claude/rules/`. The main session and each task session load them. A step of the project's own
+  in the task flow, such as one more reviewer, is an agent and a rule without `paths:` that tells a
+  task session when to run it.
+- **`CLAUDE.md`**: the project's. The template writes none.
+- **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks
+  add to the template's. `make claude` and the task sessions load it. A session started with plain
+  `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values. A
+  hook that must run in every session, however it starts, goes in a plugin of the project's own: a
+  folder under `.claude/skills/` with `.claude-plugin/plugin.json` and `hooks/hooks.json`.
+- **Practice checks**: a project can't add its own yet. Ask for it in the template.

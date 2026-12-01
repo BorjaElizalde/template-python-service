@@ -14,7 +14,9 @@ research tasks included. The same steps start a new task and pick up an existing
    written the same way.
 2. Pick the branch type. It is the task's mode, for the task's life:
    - **Execution**, the default: `feat`, `fix`, `refactor` or `chore` for a change, `research`
-     for a task whose result is an answer. Its session works alone and never waits for a person.
+     for a task whose result is an answer. Its session works alone, and waits for the owner only
+     at its draft PR: to let a task through its draft, quote the owner saying so in the issue's
+     "The owner's decisions".
    - **Design**: `design`, only when the owner asks to work the task out together ("with me",
      "let's design", "let's discuss"), never on your own guess. Its session asks the owner, in
      its tmux window, what is the owner's to decide, and builds nothing: its result, delivered
@@ -23,52 +25,37 @@ research tasks included. The same steps start a new task and pick up an existing
    The type names a new branch only: an issue that has a branch keeps it, and its mode. To talk
    an execution task through, the owner uses its PR; to build what a design task decided, start
    execution tasks from its issues.
-3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type>`. Before anything else, it
-   refuses a type it does not know, and an issue that must wait (see below), naming its open
-   blocker or the reason it is parked: tell the owner, and start nothing in its place. Otherwise
-   it picks up what the issue already has:
-   - its worktree, else its branch (left without a worktree, or pushed from another clone), else
-     a new branch from `origin/develop`;
-   - its running session, never opened twice, else its last session, resumed, else a new one, in
-     the mode of its branch, which the session line names.
-
-   A new or resumed session opens in a new window of the repository's tmux, named `#<n>`, behind
-   the window in view, so the owner keeps the main session in view. It starts with a prompt that
-   sends it to the issue and its comments. A running session gets no prompt: send it what changed
-   with SendMessage. Where the repository's tmux does not run, the script refuses, having made
-   the worktree: tell the owner to start the main session with `make claude`.
-4. Return the issue URL, the worktree path, the session name, its mode and what the script picked
-   up. Then report the status through `/task:status`.
+3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type>`. On a refusal, tell the
+   owner why, and start nothing in its place. A session that was already running gets no prompt:
+   send it what changed with SendMessage.
+4. Return the issue URL and what the script printed. Then report the status through
+   `/task:status`.
 
 ## Write an issue
 
-An issue states the problem; the task that starts from it finds the solution and, before it
-builds, posts its plan as the issue's pinned comment, headed `Plan`; the PR that closes the issue
-states the solution. A reader who has only the issue must see why the work exists, whether it is
-worth doing, and when it is done. The session reads it to find the simplest design, and to find
-its way back when a design fails: a problem leaves it free to do both, where a prescribed solution
-ties it to one design.
+An issue states the problem; the task that starts from it decides what solves the problem, finds
+the solution and, before it builds, posts its plan as the issue's pinned comment, headed `Plan`;
+the PR that closes the issue states the solution. A reader who has only the issue must see why the
+work exists and whether it is worth doing. The session reads it to find the simplest design, and
+to find its way back when a design fails: a problem leaves it free to do both, where a prescribed
+solution ties it to one design.
 
-So an issue holds no part of a solution: no design, no change to make, no option tried and no
-advice on how to build it. The owner's decisions are the one exception.
+So an issue holds no part of a solution and no outcome that the result must meet: no design, no
+change to make, no option tried and no advice on how to build it. The owner's decisions are the
+one exception.
 
-The title names the problem or the outcome, not a step to take: "A restart wipes a task's input
-files", not "Move task inputs out of /tmp". Its first 40 characters name the task's branch,
-session and status line, so they must tell the task apart.
+The title names the problem, not a step to take: "A restart wipes a task's input files", not
+"Move task inputs out of /tmp". Its first 40 characters name the task's branch, session and status
+line, so they must tell the task apart.
 
-The body opens with the first two parts below, in this order. The other two follow, in this
-order, only when there is something to put in them:
+The body opens with the first part below. The other two follow, in this order, only when there is
+something to put in them:
 
 ```markdown
 ## Problem
 What is wrong or missing today, whom it costs and how, and the evidence: `file:line`, an issue,
 an error, a number, the owner's words quoted. For a research task, the question and why its
 answer is needed.
-
-## What is true when this is solved
-What the result is checked against: outcomes that any design which solves the problem meets, not
-a file, a text or a step that only one design has. For a research or a design task, also where
-its result goes: a PR, or a comment on the issue.
 
 ## The owner's decisions
 Only what the owner decided, quoted in the owner's words, which the session follows.
@@ -82,8 +69,7 @@ every decision the owner took and every finding goes in the body. Never point a 
 scratchpad, `/tmp` or `/private/tmp` path: a restart wipes them, and a consumer project lost a
 task's input files that way. What a task needs goes in the issue, or the task rebuilds it.
 
-Before you write an issue, or a comment written the same way, read
-`.claude/rules/writing.md`, and write the text as it says.
+Write an issue, or a comment written the same way, as the writing rule in `.claude/rules/` says.
 
 ## Issues that must wait
 
@@ -106,8 +92,7 @@ owner says "plan X with me", start a `design` task, whose session works the plan
 Either issue's body asks its session to:
 
 1. study the code and the open issues;
-2. create one issue per piece of work, written as "Write an issue" in
-   `.claude/skills/task/skills/start/SKILL.md` says;
+2. create one issue per piece of work, written as "Write an issue" in `/task:start` says;
 3. put them in order, creating each one `--blocked-by` the issues it waits for;
 4. park each one with
    `bash .claude/skills/task/scripts/task.sh park <n> "planned in #<this issue>, waits for the owner's review"`;
