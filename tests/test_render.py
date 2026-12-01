@@ -37,6 +37,7 @@ PYTHON_RULES = (
     "database/migrations.md",
 )
 
+UNFORMATTED = "x=1\n"
 UNTYPED = "def f(x):\n    return x\n"
 TYPED = "def g(x: int) -> int:\n    return x\n"
 CAST = "from typing import cast\n\n\ndef k(x: int) -> int:\n    return cast(int, x)\n"
@@ -131,6 +132,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_copies_of_the_newest_release(subtests, tmp_path, agentic, versions, two_layers, project)
     check_an_update_across_releases(subtests, tmp_path, agentic, versions, project)
     check_the_rendered_harness(subtests, project)
+    check_the_format_hook(subtests, tmp_path, project)
     check_a_copy_for_each_parts_answer(subtests, tmp_path, versions, project)
     check_a_new_projects_gate(subtests, tmp_path, project)
     check_make_claude(subtests, tmp_path, project)
@@ -303,9 +305,8 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
     with subtests.test("every script parses"):
         for script in project.rglob("*.sh"):
             assert passes("bash", "-n", script)
-    with subtests.test("shellcheck passes this template's scripts and the tests'"):
-        folders = (ROOT / "template", ROOT / "tests")
-        scripts = (path.relative_to(ROOT) for folder in folders for path in folder.rglob("*.sh"))
+    with subtests.test("shellcheck passes this template's scripts"):
+        scripts = (path.relative_to(ROOT) for path in (ROOT / "template").rglob("*.sh"))
         command = ("uvx", "--quiet", "--from", "shellcheck-py", "shellcheck", "-f", "gcc")
         assert passes(*command, *scripts, cwd=ROOT)
     with subtests.test("a project gets no test suite"):
@@ -316,8 +317,6 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
             or (".claude" in path.parts and fnmatch(path.name, "test_*.py"))
         ]
         assert suites == []
-    with subtests.test("format hook suite"):
-        assert passes("bash", ROOT / "tests/format.test.sh", project)
     # copier.yaml gives a part's rules only to a project with the part, so their paths need not.
     with subtests.test("the Python rules and each part's rules load for every Python file"):
         rules = project / ".claude/rules"
@@ -327,6 +326,29 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
         assert [rule for rule, text in rules_texts if "{%" in text] == []
+
+
+def check_the_format_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
+    places = out / "format"
+    hook = format_hook_in_a_throwaway_project(places, project)
+    formatted = {
+        "in the project's checkout": "checkout/case.py",
+        "in a linked worktree": "tree/case.py",
+        "a stub": "checkout/case.pyi",
+    }
+    for case, file in formatted.items():
+        with subtests.test(f"the format hook formats a file the gate formats: {case}"):
+            assert after_an_edit(hook, places / file, UNFORMATTED) == "x = 1\n"
+    left_as_written = {
+        "a file that is not Python": ("checkout/case.txt", UNFORMATTED),
+        "a notebook, which the gate skips": ("checkout/case.ipynb", NOTEBOOK),
+        "a Python file in another repo": ("other/case.py", UNFORMATTED),
+        "a Python file outside any repo": ("outside/case.py", UNFORMATTED),
+        "a Python file ruff cannot parse": ("checkout/broken.py", "x=(\n"),
+    }
+    for case, (file, content) in left_as_written.items():
+        with subtests.test(f"the format hook leaves any other file as written: {case}"):
+            assert after_an_edit(hook, places / file, content) == content
 
 
 def check_a_copy_for_each_parts_answer(
@@ -871,6 +893,29 @@ def front_matter_paths(rule: Path) -> list[str]:
     lines = rule.read_text().splitlines()
     front_matter = lines[1 : lines.index("---", 1)]
     return [match[1] for line in front_matter if (match := re.fullmatch(r'  - "(.*)"', line))]
+
+
+def format_hook_in_a_throwaway_project(places: Path, project: Path) -> Path:
+    # Its only tool is ruff, so the cases never depend on the tested project's own settings.
+    checkout = places / "checkout"
+    hook = Path(".claude/hooks/stack/format.sh")
+    hook_copy = checkout / hook
+    hook_copy.parent.mkdir(parents=True)
+    shutil.copy(project / hook, hook_copy)
+    (checkout / "pyproject.toml").write_text('[dependency-groups]\ndev = ["ruff"]\n')
+    git(checkout, "init", "-q")
+    commit(checkout, "project")
+    git(checkout, "worktree", "add", "-q", "--detach", places / "tree")
+    git(places, "init", "-q", "other")
+    (places / "outside").mkdir()
+    return hook_copy
+
+
+def after_an_edit(hook: Path, file: Path, content: str) -> str:
+    # Claude Code gives an after-edit hook the edit's input as JSON on stdin.
+    file.write_text(content)
+    run("bash", hook, stdin=json.dumps({"tool_input": {"file_path": str(file)}}))
+    return file.read_text()
 
 
 def part_copy(versions: Path, project: Path, parts: str) -> Path:
