@@ -11,10 +11,10 @@ allowed-tools: Bash(bash:*)
 3. A line that ends in `needs attention` asks for a move. Make it by the first case that fits. A
    case that leaves the next move to the owner gives the task its mark:
    - a design task idle with a question in its last message: the question is the owner's, who
-     answers it in its tmux window, `#<n>`. Never answer it for the owner, and never send the
+     answers it in its tmux window, `Issue #<n>`. Never answer it for the owner, and never send the
      session back to work past it. 💬
    - idle, PR draft, and its last message says that the draft waits for the owner's word: the
-     owner gives it in its tmux window, `#<n>`, or to you. Pass on with SendMessage what the
+     owner gives it in its tmux window, `Issue #<n>`, or to you. Pass on with SendMessage what the
      owner tells you, as the owner's, and never send the session back to work without it. 💬
    - idle or busy, PR open and checks passed: review the PR; the owner merges it. 🟢
    - checks failed: send the session back to work with SendMessage, saying what failed.
@@ -27,7 +27,7 @@ allowed-tools: Bash(bash:*)
      Send the session back to them with SendMessage.
    - idle, no PR: its last message holds a result to close the issue on, a blocker, or a
      question. Pick what to do. A decision that is the owner's to take: 💬
-   - waiting: the owner answers it in its tmux window, `#<n>`. 💬
+   - waiting: the owner answers it in its tmux window, `Issue #<n>`. 💬
    - no session: resume it with `/task:start <n>`.
 
    `Owner steps` the owner has not taken yet make the mark 💬.
