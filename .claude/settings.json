@@ -76,6 +76,12 @@
         "hooks": [
           { "type": "command", "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/stack/format.sh\"; [ ! -f \"$f\" ] || bash \"$f\"" }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "if": "Bash(gh issue create *)", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/skills/task/scripts/task.sh\" on-issue-create" }
+        ]
       }
     ]
   }

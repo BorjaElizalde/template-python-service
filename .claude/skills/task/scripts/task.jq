@@ -7,7 +7,10 @@ def blockers: [.blockedBy.nodes[] | select(.state == "OPEN") | "#\(.number)"] | 
 def parked: select(any(.labels[]; .name == "backlog"))
   | [.comments[].body | select(startswith("Parked:")) | sub("^Parked: *"; "")] | last // "no reason given";
 
-def issue_holds: "issue \(.number) is " + ("blocked by " + blockers, "parked: " + parked);
+# A parent issue holds no work of its own: its sub-issues hold the work.
+def parent: select(.subIssuesSummary.total > 0) | "a parent: start its sub-issues";
+
+def issue_holds: "issue \(.number) is " + (parent, "blocked by " + blockers, "parked: " + parked);
 
 def backlog_lines($tasks):
   [sort_by(.number)[] | select(.number | IN($tasks[]) | not)
@@ -35,21 +38,21 @@ def pr_line:
 def rank: {"🟢": 0, "💬": 1, "🛑": 2, "⏳": 3}[.mark];
 def legend: "🟢 PR ready to merge · 💬 your answer · 🛑 stalled · ⏳ running";
 
-def tasks: split("\n")
-  | map(capture("^(?<issue>[0-9]+) (?<mark>[^ ]+) (?<steps>[0-9]) (?<title>.*)$") | .issue |= tonumber | .steps |= tonumber)
-  | sort_by(rank, .issue);
+def tasks: sort_by(rank, .issue);
 def need: map(select(.mark != "⏳")) | length;
 def number_with(one; many): "\(.) \(if . == 1 then one else many end)";
 
 def bar:
-  tasks | [group_by(rank)[] | "\(.[0].mark) \(map("#\(.issue)") | join(" "))"]
+  tasks | [group_by(rank)[] | "\(.[0].mark) \(map(.name) | join(", "))"]
     + ["\(need | number_with("needs"; "need")) you"]
   | join(" · ");
 
-def cell: . + " " * (8 - length);
-def table: map(.label = "#\(.issue) \(.title)") | (map(.label | length) | max + 3) as $width
+def pad($width): . + " " * ($width - length);
+def cell: pad(8);
+def table: (map(.name | length) | max + 2) as $names
+  | map(.label = (.name | pad($names)) + .title) | (map(.label | length) | max + 3) as $width
   | " " * $width + (["plan", "build", "review", "merge"] | map(cell) | join("") | sub(" +$"; "")),
-    (.[] | .label + " " * ($width - (.label | length)) + ("✓" | cell) * .steps + .mark);
+    (.[] | (.label | pad($width)) + ("✓" | cell) * .steps + .mark);
 
 def reply:
   tasks | need as $need

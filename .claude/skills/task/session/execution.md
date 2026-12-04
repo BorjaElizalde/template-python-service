@@ -23,9 +23,9 @@ who has the issue and not the code:
   reproduce the bug.
 
 Post it with `bash .claude/skills/task/scripts/task.sh plan <n> <file>`. A plan the issue already
-has is the task's own, from an earlier session or from its session in another repository: go on
-from it. Then build: no person answers a plan. Each time the design changes, post the plan with the
-same command: it holds the design as it stands, and no record of an earlier one.
+has is the task's own, from an earlier session: go on from it. Then build: no person answers a
+plan. Each time the design changes, post the plan with the same command: it holds the design as it
+stands, and no record of an earlier one.
 
 Open that PR with `/pull-request` once the work is done, and stop before the step that marks it
 ready: it stays a draft, which nobody can merge, until the steps below end. The draft is the
