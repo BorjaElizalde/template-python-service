@@ -5,8 +5,7 @@ allowed-tools: Bash(gh issue close:*), Bash(bash:*)
 ---
 
 Run this from the main checkout's session, never from the task's own session: it closes that
-session and deletes its folder. A task that spans repositories is finished once in each; the issue
-closes with the first.
+session and deletes its folder.
 
 Given no issue number, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" cleanup` in place of the
 steps below, and return what it finished and each refusal.
