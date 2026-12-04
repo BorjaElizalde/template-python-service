@@ -47,10 +47,37 @@ issue_worktree() {
     END { exit !found }'
 }
 
+# task_name <issue> [<PR>]: the name of a task, in each place that names one.
+task_name() {
+  echo "Issue #$1${2:+ PR #$2}"
+}
+
 # window_name <issue> [<PR>]: the name of a task's window in the repository's tmux, so that tmux's
-# window picker finds the task's session by its issue or its PR.
+# window picker finds the task's session by its issue or its PR, and in a tmux that a parent's
+# submodules share, by its repository too.
 window_name() {
-  echo "#$1${2:+ PR #$2}"
+  local name
+  name=$(task_name "$@")
+  echo "$name${WORKSPACE:+ $REPO_NAME}"
+}
+
+# The number of the newest PR from branch $1, or nothing.
+branch_pr() {
+  gh pr list --head "$1" --state all --json number | jq -r '.[0].number // empty'
+}
+
+# open_window <folder> <name> <command>: a new window of the repository's tmux, behind the window in
+# view, whose own shell enters the folder and runs the command there. So the folder hooks that shell
+# runs on a cd (zsh's chpwd, direnv) give the command the environment of a command typed there, and
+# exec leaves the command the window's only process, so the window closes once it exits.
+open_window() {
+  local pane
+  # new-window starts no tmux server: one started here, from a Claude session's Bash tool, would
+  # give every window that session's environment. The server holds one session, which new-window
+  # opens in, and -d leaves the window in view as it is.
+  pane=$(tmux -L "$TMUX_SOCKET" new-window -d -P -F '#{pane_id}' -n "$2") ||
+    die "no tmux runs for $TMUX_SOCKET: start the main session with make claude, then start the task again"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$pane" "cd $(printf %q "$1") && exec $3" Enter
 }
 
 # Nothing else stores the mode, so a task keeps the mode of its branch's type for life.

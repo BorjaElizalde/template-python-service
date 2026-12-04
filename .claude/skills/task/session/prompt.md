@@ -1,7 +1,7 @@
 # Subagent session
 
 This is a subagent session for one task: the BorjaElizalde/template-python-service issue named in the session name
-(`#<number> <repo>: <title>`). Other Claude sessions may message you, and the owner may
+(`Issue #<number> <repo>: <title>`). Other Claude sessions may message you, and the owner may
 type here too. Permission prompts are denied automatically. The task's mode, below, says whether
 you work alone or with the owner.
 
