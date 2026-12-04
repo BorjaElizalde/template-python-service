@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# Following the tasks in progress: task.sh status, mark, reply, bar, on-pr-create and
+# Following the tasks in progress: task.sh status, mark, reply, bar, main-session, on-pr-create and
 # on-session-start, and the functions only they run.
 set -euo pipefail
 
@@ -10,6 +10,11 @@ session_line() {
 
 pr_line() {
   gh pr list --head "$1" --state all --json number,state,isDraft,statusCheckRollup | jq -r -L "$HERE" 'include "task"; pr_line'
+}
+
+# The number of the PR that PR line $1 names, or nothing for no PR.
+pr_number() {
+  sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$1"
 }
 
 # The time a session in folder $1 last wrote, in seconds since the epoch.
@@ -59,7 +64,8 @@ status() {
 backlog_lines() {
   local tasks
   tasks=$(task_issues | paste -sd , -)
-  gh issue list -R "$ISSUES_REPO" --state open --limit 1000 --json number,title,labels,blockedBy,comments |
+  gh issue list -R "$ISSUES_REPO" --state open --limit 1000 ${REPO_LABEL:+--label "$REPO_LABEL"} \
+    --json number,title,labels,blockedBy,comments |
     jq -r -L "$HERE" --argjson tasks "[$tasks]" 'include "task"; backlog_lines($tasks)'
 }
 
@@ -105,7 +111,7 @@ each_task() {
 }
 
 status_line() {
-  local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode design mark title activity
+  local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode design mark name title activity
   age=$(seconds_since "$6")
   mode=$(task_mode "$branch")
   design=
@@ -115,7 +121,8 @@ status_line() {
   title=$(jq -r .title <<<"$view") || return
   title=$(short_title "$title")
   activity=$(active_line "$age")
-  echo "#$issue $title: $design$session, $pr, $activity$mark"
+  name=$(task_name "$issue")
+  echo "$name $title: $design$session, $pr, $activity$mark"
 }
 
 pull_develop() {
@@ -179,22 +186,26 @@ steps_done() {
   esac
 }
 
-open_task_line() {
-  local issue=$1 view=$2 branch=$3 pr=$4 mark steps title
+open_task() {
+  local issue=$1 view=$2 branch=$3 pr=$4 mark steps number name title
   mark=$(task_mark "$issue" "$5" "$pr" "$6")
   steps=$(steps_done "$branch" "$pr" "$view") || return
+  number=$(pr_number "$pr")
+  name=$(task_name "$issue" "$number")
   title=$(jq -r .title <<<"$view") || return
   title=$(short_title "$title")
-  echo "$issue $mark $steps $title"
+  jq -cn --argjson issue "$issue" --arg mark "$mark" --argjson steps "$steps" --arg name "$name" --arg title "$title" \
+    '{$issue, $mark, $steps, $name, $title}'
 }
 
-# One line per task whose issue is open: "<issue> <mark> <steps done> <title>". A merged PR closes
-# its issue, and its task then waits only for the cleanup.
+# One JSON object per task whose issue is open: its issue, mark, steps done, name and title. A
+# merged PR closes its issue, and its task then waits only for the cleanup.
 open_tasks() {
-  each_task open_task_line state,title,comments open
+  each_task open_task state,title,comments open
 }
 
-# The bar of the repository's tmux: each mark with its tasks, then how many tasks need the owner.
+# The bar of the repository's tmux: each mark with its tasks' names, then how many tasks need the
+# owner.
 # tmux shows only what the command prints, so a read that fails says so there.
 bar() {
   local tasks
@@ -202,16 +213,16 @@ bar() {
     echo "The bar could not read the tasks."
     return
   fi
-  printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; bar'
+  printf '%s' "$tasks" | jq -rs -L "$HERE" 'include "task"; bar'
 }
 
 # The lines the status reply takes from the marks: how many tasks need the owner; the table, a row
-# per task in the bar's order, with a ✓ under each step done and the mark under the step the task
-# is at; and the legend.
+# per task in the bar's order, with its name and title, a ✓ under each step done and the mark under
+# the step the task is at; and the legend.
 reply() {
   local tasks
   tasks=$(open_tasks)
-  printf '%s' "$tasks" | jq -Rrs -L "$HERE" 'include "task"; reply'
+  printf '%s' "$tasks" | jq -rs -L "$HERE" 'include "task"; reply'
 }
 
 # mark [<issue> 🟢|💬]...: the marks the main session gives, which replace those it gave before.
@@ -239,23 +250,96 @@ mark() {
 # no bar shows.
 refresh_bar() {
   local client
-  for client in $(tmux -L "$REPO_NAME" list-clients -F '#{client_name}' 2>/dev/null); do
-    tmux -L "$REPO_NAME" refresh-client -S -t "$client"
+  for client in $(tmux -L "$TMUX_SOCKET" list-clients -F '#{client_name}' 2>/dev/null); do
+    tmux -L "$TMUX_SOCKET" refresh-client -S -t "$client"
   done
+}
+
+# main_session <command...>: what make claude runs. Where the repository's tmux does not run, it
+# starts that tmux with the command in the main session's window: main, or main <folder make claude
+# runs in> in a tmux that a parent's submodules share. The parent, which holds no task scripts, runs
+# a submodule's, so its window takes the parent's folder name. In a shared tmux that runs, it opens
+# that window when none has its name, and brings it into view. It then attaches the terminal to the
+# tmux. tmux refuses a client nested into its own server, so inside that tmux the command runs in
+# place. A closed
+# terminal window only detaches tmux, so it stops neither claude nor the keep-awake that wraps it.
+main_session() {
+  local name="main${WORKSPACE:+ ${CALLER##*/}}"
+  cd "$CALLER"
+  # Inside tmux, TMUX holds "<socket path>,<pid>,<session>".
+  if [[ ${TMUX:-} == *"/$TMUX_SOCKET,"* ]]; then
+    load_tmux_options
+    tmux -L "$TMUX_SOCKET" rename-window -t "$TMUX_PANE" "$name"
+    exec "$@"
+  fi
+  # The server starts from this shell, so its first window's command gets this shell's environment.
+  tmux -L "$TMUX_SOCKET" has-session 2>/dev/null ||
+    tmux -L "$TMUX_SOCKET" new-session -d -s "$TMUX_SOCKET" -n "$name" "$@"
+  load_tmux_options
+  if [ -n "$WORKSPACE" ]; then show_main_window "$name" "$@"; fi
+  exec tmux -L "$TMUX_SOCKET" attach-session
+}
+
+# show_main_window <name> <command...>: brings the window of that name into view, and first opens it
+# with the command when no window has that name, so that the command gets this repository's folder
+# environment, not that of the shell that started the shared tmux.
+show_main_window() {
+  local window
+  window_id "$1" >/dev/null || open_window "$CALLER" "$1" "$(printf '%q ' "${@:2}")"
+  window=$(window_id "$1")
+  tmux -L "$TMUX_SOCKET" select-window -t "$window"
+}
+
+# window_id <name>: the id of the first window of the repository's tmux that has that name. A tmux
+# target cuts a name at its first dot, and fails on a name two windows share, so this matches names.
+window_id() {
+  tmux -L "$TMUX_SOCKET" list-windows -F '#{window_id} #{window_name}' |
+    awk -v name="$1" '!found && substr($0, index($0, " ") + 1) == name { print $1; found = 1 } END { exit !found }'
+}
+
+# The options of the repository's tmux: those of tmux.conf, and status lines that hold the bars
+# alone, one per repository whose tasks the tmux holds, after the repository's folder name in a tmux
+# that a parent's submodules share. tmux starts an ended status command again at any redraw, such as
+# a window switch, so status-interval cannot hold the bar to a read every 5 minutes: the command is
+# a loop that never ends. tmux shows the last line it printed, runs it only while a terminal is
+# attached, and kills and starts it again on refresh-client -S.
+load_tmux_options() {
+  local repositories repository bar options=() lines=0 status
+  repositories=$(tmux_repositories)
+  while IFS= read -r repository; do
+    bar="#(while :; do bash $(printf %q "$repository/.claude/skills/task/scripts/task.sh") bar; sleep 300; done)"
+    options+=(set -g "status-format[$lines]" " ${WORKSPACE:+${repository##*/}: }$bar" ';')
+    lines=$((lines + 1))
+  done <<<"$repositories"
+  # tmux's status option takes on for one line, and the count of lines from 2.
+  status=$lines
+  [ "$lines" -gt 1 ] || status=on
+  tmux -L "$TMUX_SOCKET" source-file "$CHECKOUT/.claude/tmux.conf" ';' "${options[@]}" set -g status "$status"
+}
+
+# The main checkout of each repository whose tasks the repository's tmux holds: in a workspace, each
+# submodule of the parent that holds the task scripts, else this repository alone.
+tmux_repositories() {
+  if [ -n "$WORKSPACE" ]; then
+    git -C "$WORKSPACE" submodule foreach --quiet 'if [ -f .claude/skills/task/scripts/task.sh ]; then pwd -P; fi'
+  else
+    echo "$MAIN"
+  fi
 }
 
 # A task session's PostToolUse hook runs this after each of its gh pr create calls that succeeds,
 # with the hook's input on stdin, so that the session's window shows the PR from the moment it
-# opens. gh pr create prints the PR's URL.
+# opens. Claude Code also runs it after any Bash command it cannot split, whatever the command, and
+# the output of one that names gh pr create can hold another PR's link, so the PR comes from GitHub.
 on_pr_create() {
-  local pr branch issue name
-  pr=$(jq -r '.tool_response.stdout | capture("/pull/(?<number>[0-9]+)").number')
-  # Claude Code runs the hook after any Bash command it cannot split, whatever the command.
-  [ -n "$pr" ] || return 0
+  local branch issue pr name
+  jq -e '.tool_input.command | contains("gh pr create")' >/dev/null || return 0
   branch=$(git -C "$CHECKOUT" branch --show-current)
   issue=${branch#*/}
+  pr=$(branch_pr "$branch")
   name=$(window_name "${issue%%-*}" "$pr")
-  tmux -L "$REPO_NAME" rename-window -t "$TMUX_PANE" "$name"
+  # A pane id is unique only in its own server, which TMUX names as "<socket path>,<pid>,<session>".
+  tmux -S "${TMUX%%,*}" rename-window -t "$TMUX_PANE" "$name"
 }
 
 # A hook can't call a skill, only add to the context. It says nothing in a task worktree, so task
