@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# The issue of a task: task.sh park, plan, label and on-issue-create.
+# The issue of a task.
 set -euo pipefail
 
 # Parks issue $1 for reason $2: a comment that gives the reason, then the backlog label, so the label
@@ -32,8 +32,6 @@ plan() {
   echo "✓ issue $1: plan posted and pinned"
 }
 
-# Gives issue $1 this workspace repository's label, so that this repository's backlog lists it. The
-# label is created on its first use, as park creates its own.
 label() {
   [ -n "$REPO_LABEL" ] || die "only a submodule of a parent that holds .claude/workspace.conf labels its issues"
   gh label create "$REPO_LABEL" -R "$ISSUES_REPO" --force --color c5def5 \
@@ -42,10 +40,10 @@ label() {
 }
 
 # The project's PostToolUse hook runs this after each gh issue create that succeeds, with the hook's
-# input on stdin. In a workspace, each new issue gets this repository's label. Claude Code also runs
-# it after any Bash command it cannot split, whatever the command, so it reads the output only of a
-# command that runs gh issue create. Each prints its issue's URL alone on its line. GitHub takes a
-# repository's name in any case, and the same number in another repository is another issue.
+# input on stdin. Claude Code also runs it after any Bash command it cannot split, whatever the
+# command, so it reads the output only of a command that runs gh issue create. Each prints its
+# issue's URL alone on its line. GitHub takes a repository's name in any case, and the same number
+# in another repository is another issue.
 on_issue_create() {
   local issues issue
   [ -n "$REPO_LABEL" ] || return 0
