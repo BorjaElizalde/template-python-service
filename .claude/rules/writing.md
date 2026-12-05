@@ -3,49 +3,55 @@ paths: ["**/.claude/**/*.{md,md.jinja}", "**/CLAUDE.md"]
 ---
 # Writing
 
-Agents write two kinds of text that others read. Published text is an issue, a comment that
-briefs a task, a plan, a PR body or a commit message: people read it to decide what to build, to
-review a change, and to learn later why the code is as it is. Instruction text is a `.md` file
-under `.claude/` or a `CLAUDE.md`: Claude follows it, and the owner reads it to know what Claude
-will do. Text that helps a model think is not the same as text that a person understands. Write
-both kinds for a person to understand, in one pass: plain text serves Claude as well.
+Language models tend to write dense text. A 2026 study compared model text with human text. The
+models put related words far apart, stacked nouns, picked rare word pairs and gave things verbs
+that only people do. Each of these is known to make reading harder. Agents here also tend to put
+several facts in one sentence, joined by "which", "whose" and "that". People read what you write
+here, such as an issue, a PR or a skill. So write it for a person. They should understand it in
+one pass. Plain text works for Claude too.
 
-These rules do not govern how you think, plan or answer in chat. The step that writes a text says
-what it holds; these rules say how to write it.
+These rules say how to write. The step that asks for a text says what goes in it. The rules do
+not cover your thinking or your answers in chat.
 
-- Keep every fact, reason and doubt the text would hold without these rules. Less is more: cut
-  words, never content.
-- Go from the general to the detail: open with the main point, then order the rest by importance
-  and impact. When the detail has parts, say in a sentence how they divide before giving them.
-  Put the items of a list in that order too, the most important first. Where a step sets the
-  order, as an issue's sections do, keep it, and use this order inside each part.
-- Give the reason with the claim: what was done, or must be done, comes with why, never in a
-  later section. Join a short reason or condition to its claim ("so that", "since", "unless",
-  "whereas"), and put a long one in the next sentence.
-- No mannered prose: say what you mean, with no metaphor or flourish in place of a direct
-  statement. Write "a parameter worth varying", not "a dial worth turning"; "this point still
-  matters", not "this point earns its keep". When a literal phrase exists, use it. Nor rhetorical
-  patterns: a list of three for rhythm, "not X, but Y" to set up a reveal, a colon before a
-  punchline, a fragment for emphasis, or a title that promises instead of saying what the text is.
-- Use the common word: "use", not "leverage" or "utilize".
-- Write each claim as a whole sentence, and keep sentences short. Split a sentence that a reader
-  must read twice, but never into fragments.
-- Make an abstract point concrete with one example, and say whether it is real or made up.
-- Use the active voice, and name who or what acts.
+## Structure
+
+Start with the main point. Then go from the general to the particular, with the most important
+first. The items of a list follow the same order. Details come last.
+
+- When the detail has parts, first say how it divides. Then give the parts.
+- Give the reason next to its claim, never in a later section. A short reason fits in the same
+  sentence. A long reason gets the next sentence.
+- Keep the order a step sets, such as an issue's sections. Use this order inside each part.
+- Leave out the long tail: small points that change nothing for the reader. Leave out a preamble,
+  a closing summary and praise. Leave out a sentence that only says a step did not apply. A real
+  PR body ended with one: "The change follows the plan on the issue."
+- Cut words, not content. Keep each fact, reason and doubt the reader needs.
+
+## Human style
+
+Write the way you would explain the work to a colleague.
+
+- Put one idea in each sentence, and keep sentences short. If a reader must read a sentence
+  twice, split it into whole sentences, never into fragments.
+- Give each fact its own sentence. Do not hang it on another fact with "which", "whose" or
+  "that". A real line from a session's instructions read: "A task whose issue quotes, in "The
+  owner's decisions", the owner letting it through its draft does not wait." Written for a
+  person, it reads: "The owner can let a task through its draft in advance. The issue then quotes
+  that word in "The owner's decisions". Such a task does not wait."
+- Do not stack nouns. Write "the plan on the task's issue", not "the task issue plan".
+- Use the active voice, and name who acts.
+- Use common words. Write "use", not "leverage".
+- Use literal words, with no metaphor. Write "a parameter worth varying", not "a dial worth
+  turning", and "this point still matters", not "this point earns its keep". Write "catches the
+  error and ignores it", not "swallows the error".
 - Use one term for one thing, and the same term each time.
-- Be specific: give the number, the name or the `file:line`, not "some", "several" or "various".
-- Say a doubt once, plainly, where it applies: "unverified", "I assume". Do not hedge what you
-  know. When a claim rests on judgment rather than a check, say what it rests on: "I think",
-  "in the runs I read".
-- Leave out filler: no preamble, no summary of what the text already said, no praise of the
-  change, and no sentence that only says a part of the text or a step of the task did not apply,
-  or that nothing differs. The body of a real PR ended with two: "The change follows the plan on
-  the issue. No review agent ran, because the change is a bug fix."
-- Write each paragraph and each list item of an issue, a plan, a comment or a PR body on one line,
-  however long: GitHub shows a line end inside one as a line break.
-- In instruction text, say each rule once, in the file that does its step. Where a rule does not
-  already load, point to it by its subject and folder, as "the writing rule in `.claude/rules/`".
-  Name a specific file only in a command that runs it, and do not restate what it does. An
-  agent's definition names no specific file and no other agent.
-- A file that loads in every session holds only what a session must do before any skill loads.
-- In instruction text, read a script, a hook or a file before you state what it does.
+- Be specific. Give the number, the name or the `file:line`, not "some" or "several". Make an
+  abstract point concrete with one example, and say whether it is real or made up.
+- Avoid rhetorical patterns. These include a list of three for rhythm, "not X, but Y" to set up a
+  reveal, a colon before a punchline and a fragment for emphasis. They also include a title that
+  promises instead of saying what the text is.
+- Say a doubt once, where it applies: "unverified", "I assume". Do not hedge what you know. When a
+  claim rests on judgment, say what it rests on: "I think", "in the runs I read".
+
+GitHub shows each line end in an issue, a PR or a comment as a line break, so write each
+paragraph and list item there on one line. Say each rule once, in the file of the step it governs.

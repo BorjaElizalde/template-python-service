@@ -102,6 +102,10 @@ Start the main session with `make claude` in the repository. It runs in the repo
 and each task's session runs in another window of it. Press `Ctrl-b`, then `w` to pick any window
 from a list, or `n` and `p` for the next and the previous one.
 
+In a git submodule of a parent repository that holds `.claude/workspace.conf`, the sessions run in
+the parent's tmux instead, which every submodule of the parent shares. Each window's name there
+ends with its repository's folder.
+
 Closing the terminal stops no session: `make claude` in the repository brings them back. On WSL2,
 if they stop anyway, set `instanceIdleTimeout=-1` under `[general]` in `%UserProfile%\.wslconfig`.
 If the main session exits while task windows remain, open a window with `Ctrl-b`, then `c`, and
