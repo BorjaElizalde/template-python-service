@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# The end of a task: task.sh finish and cleanup, and the functions only they run.
+# The end of a task.
 set -euo pipefail
 
 # Stops the finish when branch $1 holds commits that exist nowhere else. They are safe when there are

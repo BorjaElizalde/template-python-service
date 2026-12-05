@@ -26,6 +26,8 @@ RE_GIT_OPTS='(-[Cc][[:space:]]+[^[:space:]]+[[:space:]]+)*'
 RE_SWITCH="(^|[[:space:]&;|])git[[:space:]]+$RE_GIT_OPTS(switch|checkout)([[:space:]]|$)"
 RE_NEWBRANCH='(switch|checkout)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*(-c|-b|-C|-B)([[:space:]]|$)'
 RE_FILEISH='checkout[[:space:]]+(--([[:space:]]|$)|\.([[:space:]]|$)|--[[:space:]])'
+RE_SWITCH_TO="(^|[[:space:]&;|])git[[:space:]]+$RE_GIT_OPTS(switch|checkout)[[:space:]]+([^[:space:]-][^[:space:]]*)"
+RE_TASK_BRANCH='^[^/]+/([0-9]+)-'
 RE_PROT_TOKEN='(^|[[:space:]:=])(develop|staging|main)([[:space:]:]|$)'
 RE_PROT_BRANCH='^(develop|staging|main)$'
 RE_RMRF='(^|[[:space:]&;|])rm[[:space:]]+(-[a-zA-Z]*[rR][a-zA-Z]*[fF]|-[a-zA-Z]*[fF][a-zA-Z]*[rR])([[:space:]]+--)?[[:space:]]+"?(/|~|[$]HOME|[$][{]HOME[}])"?/?[*]?"?([[:space:]]|$)'
@@ -80,6 +82,24 @@ segment_skips_hooks() {
   else
     [[ "$bare" =~ $RE_PUSH ]] && [[ "${bare#*push}" =~ $RE_NO_VERIFY ]]
   fi
+}
+
+# Does the command switch to another branch of the task its worktree is on? Each branch of a task
+# is named <type>/<issue>-<slug> after the task's issue, and a task that builds a stack has one
+# branch per piece beside its own.
+switches_within_task() {
+  local target dir=. current same_task
+  [[ "$COMMAND" =~ $RE_SWITCH_TO ]] || return 1
+  target="${BASH_REMATCH[4]}"
+  if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
+    dir="${BASH_REMATCH[1]}"
+  elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
+    dir="${BASH_REMATCH[2]}"
+  fi
+  current="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+  [[ "$current" =~ $RE_TASK_BRANCH ]] || return 1
+  same_task="^[^/]+/${BASH_REMATCH[1]}-"
+  [[ "$target" =~ $same_task ]]
 }
 
 # The owner/name this guard's own checkout pushes to, lowercased, from its origin URL; empty when
@@ -238,9 +258,10 @@ any_segment() {
 # --- Block a blocked command that bash -c, sh -c or eval runs ---
 any_segment segment_wraps_blocked && exit 2
 
-# --- Block switching to an EXISTING branch (allow new-branch -c/-b and file restore) ---
-if [[ "$COMMAND" =~ $RE_SWITCH ]] && ! [[ "$COMMAND" =~ $RE_NEWBRANCH ]] && ! [[ "$COMMAND" =~ $RE_FILEISH ]]; then
-  block "switching to an existing branch is disabled in this worktree workflow. Use 'git switch -c <new>' to branch, or 'git restore' / 'git checkout -- <file>' for files."
+# --- Block switching to an EXISTING branch ---
+if [[ "$COMMAND" =~ $RE_SWITCH ]] && ! [[ "$COMMAND" =~ $RE_NEWBRANCH ]] && ! [[ "$COMMAND" =~ $RE_FILEISH ]] &&
+  ! switches_within_task; then
+  block "switching to an existing branch is disabled in this worktree workflow. Use 'git switch -c <new>' to branch, or 'git restore' / 'git checkout -- <file>' for files. A task's worktree switches only between the branches of its own issue."
 fi
 
 # --- Block direct push to a protected branch ---

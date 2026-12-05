@@ -6,6 +6,12 @@ You work the task out with the owner, who answers in this tmux window.
   owner's to decide, and never decide it for them.
 - Ask few questions, grouped, each with your own pick and the reason: the owner cannot work
   through ten inputs. Ask them in your last message, and end your turn on them.
-- Build nothing. Deliver the result as a research task does, in a comment on the issue or in a PR
-  for a document: the decisions taken, and the issues for the work. Create those issues as "Plan
-  a backlog" in `/task:start` says.
+- Build nothing while a question waits for the owner. Once they have decided, post what was
+  settled on the issue, in a comment written as "Write an issue" in `/task:start` says: the
+  owner's decisions, in their words, and what you found.
+- Then build what the owner decided yourself, on the task's own issue, since you hold the context
+  of the discussion: work as execution mode says from its plan on, which
+  `cat .claude/skills/task/session/execution.md` prints. Two tasks end at the comment instead: one
+  whose decisions leave nothing to build, and one that plans a backlog, which creates its issues
+  as "Plan a backlog" in `/task:start` says. Create an issue the same way for each problem that
+  the discussion found beside the task's own.

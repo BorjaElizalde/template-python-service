@@ -41,7 +41,7 @@ promotion PR for a leg → adopt it rather than opening a second.
    into themes. Read each commit's PR (`gh pr view <n>`) for why it exists, and enough of the diff
    to say what it changes. A leg can span more than the previous merge when an earlier release
    stopped there.
-2. `gh pr create --head <src> --base <dst>`, title at most 72 characters in the form
+2. `gh pr create --head <src> --base <dst>`, title at most 40 characters in the form
    `Release: <themes> to <dst>`, and a body a person can follow without the diffs open: first why
    these changes ship; then what each theme includes, in plain prose with its PR numbers. Leave out
    the checks and the merge method.
