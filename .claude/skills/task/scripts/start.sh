@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# The start of a task: task.sh start, and the functions only it runs.
+# The start of a task.
 set -euo pipefail
 
-# Why issue $1 must not start, one line per reason, else nothing.
 issue_holds() {
-  gh issue view "$1" -R "$ISSUES_REPO" --json number,labels,blockedBy,comments,subIssuesSummary | jq -r -L "$HERE" 'include "task"; issue_holds'
+  gh issue view "$1" -R "$ISSUES_REPO" --json number,labels,blockedBy,comments,subIssuesSummary |
+    jq -r -L "$HERE" --arg label "$REPO_LABEL" 'include "task"; issue_holds($label)'
 }
 
 # The <type>/<issue>-<slug> branch an earlier start made: a local one first, else one only on origin.
@@ -40,7 +40,8 @@ session_settings() {
     'include "task"; session_settings($mode; $memory; $project[0])' "$MAIN/.claude/skills/task/session/settings.json"
 }
 
-# launch_command <worktree> <name> <issue> <mode> [--continue]: the command of a task's session.
+# launch_command <worktree> <name> <issue> <mode> [<claude option>...]: the command of a task's
+# session.
 launch_command() {
   # A session opened without a first prompt waits at an empty input, so this one sends it to its
   # issue. One prompt serves a new session and a resumed one.
@@ -56,14 +57,12 @@ launch_command() {
   # session gets the tool. claude takes one appended system prompt, so the command joins the words
   # both modes share and the mode's own. The first prompt comes after -n: --disallowed-tools takes
   # every value up to the next option.
-  command="exec claude ${5:+$5 }--settings $(printf %q "$settings")"
+  command="exec claude ${5:+$(printf '%q ' "${@:5}")}--settings $(printf %q "$settings")"
   command+=" --append-system-prompt \"\$(cat $(printf %q "$files/prompt.md") $(printf %q "$files/$4.md"))\""
   command+=" --disallowed-tools AskUserQuestion -n $(printf %q "$2") $(printf %q "$first")"
   printf '%s\n' "$command"
 }
 
-# open_session <worktree> <name> <issue> <mode> [--continue]: returns once the session runs, in a
-# new window of the repository's tmux, named after the issue and the PR of the worktree's branch.
 open_session() {
   local launcher branch pr name
   # The tty drops a typed line past 1024 bytes (MAX_CANON), so the window's shell is typed only the
@@ -131,10 +130,10 @@ start_task() {
     echo "✓ session already running in $mode mode: $name"
   elif has_session_transcript "$worktree"; then
     # claude --continue refuses to start where no session exists yet.
-    open_session "$worktree" "$name" "$issue" "$mode" --continue
+    open_session "$worktree" "$name" "$issue" "$mode" "${@:3}" --continue
     echo "✓ session resumed in $mode mode: $name"
   else
-    open_session "$worktree" "$name" "$issue" "$mode"
+    open_session "$worktree" "$name" "$issue" "$mode" "${@:3}"
     echo "✓ session opened in $mode mode: $name"
   fi
 }

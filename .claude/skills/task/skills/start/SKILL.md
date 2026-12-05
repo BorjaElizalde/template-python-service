@@ -19,15 +19,17 @@ research tasks included. The same steps start a new task and pick up an existing
      "The owner's decisions".
    - **Design**: `design`, only when the owner asks to work the task out together ("with me",
      "let's design", "let's discuss"), never on your own guess. Its session asks the owner, in
-     its tmux window, what is the owner's to decide, and builds nothing: its result, delivered
-     as a research task's, is the decisions taken and the issues for the work.
+     its tmux window, what is the owner's to decide, then builds what they decided itself, as an
+     execution task does: it holds the context of the discussion.
 
    The type names a new branch only: an issue that has a branch keeps it, and its mode. To talk
-   an execution task through, the owner uses its PR; to build what a design task decided, start
-   execution tasks from its issues.
-3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type>`. On a refusal, tell the
-   owner why, and start nothing in its place. A session that was already running gets no prompt:
-   send it what changed with SendMessage.
+   an execution task through, the owner uses its PR.
+3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" start <n> <type>`, with `--chrome` after the
+   type, at each start and resume, when the task's work needs a browser; a running session gets it
+   only at its next resume. Its session then works in Claude in Chrome only on the sites that a
+   `ClaudeInChromeDomain(<host>)` rule allows. On a refusal, tell the owner why, and start nothing
+   in its place. A session that was already running gets no prompt: send it what changed with
+   SendMessage.
 4. Return the issue URL and what the script printed. Then report the status through
    `/task:status`.
 
@@ -44,9 +46,12 @@ So an issue holds no part of a solution and no outcome that the result must meet
 change to make, no option tried and no advice on how to build it. The owner's decisions are the
 one exception.
 
-The title names the problem, not a step to take: "A restart wipes a task's input files", not
-"Move task inputs out of /tmp". Its first 40 characters name the task's branch, session and status
-line, so they must tell the task apart.
+A piece of a task's stack is no such issue: it is a sub-issue that holds part of the task's plan,
+and the task's own session writes it.
+
+The title names the problem in a few words and at most 40 characters, so that the task's branch,
+session and status line show it whole, and leaves the description to the body: "A restart wipes a
+task's input files", not the step "Move task inputs out of /tmp".
 
 The body opens with the first part below. The other two follow, in this order, only when there is
 something to put in them:
@@ -92,7 +97,9 @@ owner says "plan X with me", start a `design` task, whose session works the plan
 Either issue's body asks its session to:
 
 1. study the code and the open issues;
-2. create one issue per piece of work, written as "Write an issue" in `/task:start` says;
+2. create one issue per problem, written as "Write an issue" in `/task:start` says, and none for
+   a part of a solution: the task that takes a problem plans its solution, and cuts it into
+   several PRs itself when one PR cannot hold it;
 3. put them in order, creating each one `--blocked-by` the issues it waits for;
 4. park each one with
    `bash .claude/skills/task/scripts/task.sh park <n> "planned in #<this issue>, waits for the owner's review"`;
