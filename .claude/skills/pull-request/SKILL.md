@@ -13,6 +13,11 @@ description: Use when committed and validated feature-branch work is ready for a
 
 ## Your task
 
+The base is `develop`, unless the caller names another branch, as a task does for a piece of its
+stack. With another base, take that branch where the steps below name `develop` or
+`origin/develop`, and write the line the caller gives in place of the closing keyword: GitHub
+reads a closing keyword only in a PR into the default branch.
+
 1. Stop on `develop`, `staging`, or `main`; a dirty tree; or an empty diff from `origin/develop`.
 2. Require a current-session green `/gate` result for the current tree fingerprint. Stop if absent.
 3. Look for an open PR with the same head and base, so that no duplicate opens.
@@ -27,7 +32,7 @@ description: Use when committed and validated feature-branch work is ready for a
    task issue: `gh issue view <n> -R BorjaElizalde/template-python-service --json title,body,comments`. Write the
    PR's text as the writing rule in `.claude/rules/` says. Then run
    `gh pr create --base develop --draft`, or `gh pr edit <n>` on the open PR, with an
-   imperative title (≤72 characters) and a body a person can follow without the diff open:
+   imperative title (≤40 characters) and a body a person can follow without the diff open:
    - Open with why the PR exists: the problem it solves, or the need behind it.
    - Then say what it changes, in plain prose.
    - Leave out a test plan and the gate result.
