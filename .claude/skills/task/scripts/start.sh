@@ -14,30 +14,37 @@ issue_branch() {
     awk 'NR == 1 { print } END { exit NR == 0 }'
 }
 
+session_name() {
+  local name short
+  name=$(task_name "$1")
+  short=$(short_title "$2")
+  echo "$name $3: $short"
+}
+
+# In a workspace's submodule, an issue with a parent is a piece of the parent's task. That task runs
+# in the workspace's parent repository. Prints the name of its session, else nothing.
+parent_task_session() {
+  local parent
+  [ -n "$REPO_LABEL" ] || return 0
+  parent=$(gh issue view "$1" -R "$ISSUES_REPO" --json parent -q '.parent // empty | "\(.number) \(.title)"') || return
+  [ -n "$parent" ] || return 0
+  session_name "${parent%% *}" "${parent#* }" "$(basename "$WORKSPACE")"
+}
+
 has_session_transcript() {
   local transcripts
   transcripts=$(transcript_dir "$1")
   ls "$transcripts"/*.jsonl >/dev/null 2>&1
 }
 
-# autoMemoryDirectory takes only an absolute or ~/ path, so the main checkout's gitignored local
-# settings point its own session at its committed store.
-point_memory() {
-  local checkout=$1 settings=$1/.claude/settings.local.json
-  [ -f "$settings" ] || printf '{}\n' >"$settings"
-  jq --arg dir "$checkout/.claude/memory" '.autoMemoryDirectory = $dir' "$settings" >"$settings.tmp"
-  mv "$settings.tmp" "$settings"
-}
-
-# session_settings <worktree> <mode>: the settings of a task's session. An execution session's Stop
-# hook sends it back to work when it ends its turn on a question; a design session asks the owner,
-# so it drops the hook. Its memory store is its worktree's, so that a memory lands on the task's
-# branch: Claude Code takes the store from --settings before any local settings.
+# session_settings <mode>: the settings of a task's session. An execution session's Stop hook sends
+# it back to work when it ends its turn on a question; a design session asks the owner, so it drops
+# the hook.
 # claude --settings takes one file or JSON string, so the project's own settings join these the way
 # Claude Code joins its settings files: lists add up, and the project's other values win.
 session_settings() {
-  jq -c -L "$HERE" --arg mode "$2" --arg memory "$1/.claude/memory" --slurpfile project "$MAIN/.claude/settings.project.json" \
-    'include "task"; session_settings($mode; $memory; $project[0])' "$MAIN/.claude/skills/task/session/settings.json"
+  jq -c -L "$HERE" --arg mode "$1" --slurpfile project "$MAIN/.claude/settings.project.json" \
+    'include "task"; session_settings($mode; $project[0])' "$MAIN/.claude/skills/task/session/settings.json"
 }
 
 # launch_command <worktree> <name> <issue> <mode> [<claude option>...]: the command of a task's
@@ -47,12 +54,15 @@ launch_command() {
   # issue. One prompt serves a new session and a resumed one.
   local first="Work on issue #$3 in $ISSUES_REPO. Read its title, body and comments: gh issue view $3 -R $ISSUES_REPO --json title,body,comments. Carry it out until it is done as the issue says; if this session already worked on it, go on from where it stopped."
   local files=$MAIN/.claude/skills/task/session settings command orchestrator
+  orchestrator=$(parent_task_session "$3")
+  if [ -n "$orchestrator" ]; then
+    first+=" Your orchestrator, the session of the task your issue is a piece of, is \`$orchestrator\`."
   # CLAUDE_PID is the pid of the Claude Code session that runs this start: several sessions can share a folder.
-  if orchestrator=$(jq -re --argjson pid "${CLAUDE_PID:-0}" 'first(.[] | select(.pid == $pid) | .name)' <<<"$SESSIONS"); then
+  elif orchestrator=$(jq -re --argjson pid "${CLAUDE_PID:-0}" 'first(.[] | select(.pid == $pid) | .name)' <<<"$SESSIONS"); then
     first+=" Your orchestrator, the session that started this task, is \`$orchestrator\`."
   fi
   # Its own line, so that a failed join stops the start: claude ignores an empty --settings.
-  settings=$(session_settings "$1" "$4")
+  settings=$(session_settings "$4")
   # Every session has its permission prompts denied, and AskUserQuestion goes through one, so no
   # session gets the tool. claude takes one appended system prompt, so the command joins the words
   # both modes share and the mode's own. The first prompt comes after -n: --disallowed-tools takes
@@ -89,8 +99,8 @@ open_session() {
 start_task() {
   local issue=$1 type=$2 view title holds short slug worktree branch mode name
   case $type in
-    feat | fix | refactor | chore | research | design) ;;
-    *) die "unknown type $type: a task is feat, fix, refactor, chore or research, in execution mode, or design, in design mode" ;;
+    feat | fix | refactor | chore | design) ;;
+    *) die "unknown type $type: a task is feat, fix, refactor or chore, in execution mode, or design, in design mode" ;;
   esac
   view=$(issue_view "$issue") || die "no issue $issue in $ISSUES_REPO"
   title=${view#* }
@@ -123,9 +133,8 @@ start_task() {
     cp -n .env* "$worktree"/ 2>/dev/null || true
     echo "✓ worktree created: $worktree (branch $branch)"
   fi
-  point_memory "$MAIN"
   mode=$(task_mode "$branch")
-  name="$(task_name "$issue") $REPO_NAME: $short"
+  name=$(session_name "$issue" "$title" "$REPO_NAME")
   if running_session "$worktree" >/dev/null; then
     echo "✓ session already running in $mode mode: $name"
   elif has_session_transcript "$worktree"; then

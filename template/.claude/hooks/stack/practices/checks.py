@@ -18,7 +18,7 @@ COMMENTED = re.compile(r"(^|/)(Makefile|[^/]+\.mk|\.bandit|\.?pytest\.ini)$|\.(t
 PYPROJECT = re.compile(r"(^|/)pyproject\.toml$")
 # pre-commit.base.yaml holds the template's hooks, which a project can switch off there too.
 PRE_COMMIT = re.compile(r"(^|/)(\.pre-commit-config|pre-commit\.base)\.yaml$")
-MAKEFILE = re.compile(r"(^|/)Makefile$")
+MAKEFILE = re.compile(r"(^|/)(Makefile|[^/]+\.mk)$")
 
 
 def findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
