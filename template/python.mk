@@ -1,6 +1,10 @@
 # From the python-service template: change the template, not this copy.
 # The gate, included by the project's Makefile: /gate and CI run make gate.
 # The include is here, not in the project's Makefile, which an update never changes.
+# A clone runs nothing extra for its setup. Each setup step, such as the commit hook, is a
+# prerequisite of the target that runs when the need arises, here claude. A target of its own
+# would wait for someone to remember it. In the gate, the setup would repeat at each run, and it
+# would run in CI too, which needs none of it.
 include .claude/agentic.mk
 
 # The clone's commit hook, which its worktrees share, and its main checkout; empty outside git.
