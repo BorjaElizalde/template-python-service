@@ -39,12 +39,14 @@ Use standard git commands (`git status`, `git diff`, `git log`) without the `-C`
 
 **Public repositories:** BorjaElizalde/template-agentic and each stack template, such as BorjaElizalde/template-python-service, are public. The projects built from them are private. So an issue, a PR, a comment or a file that a session writes in one of these repositories names no private project. It quotes none of a private project's code, data or issues either. It says what happened in general terms, such as "a project built from the template lost a task's input files".
 
-**Following tasks:** report the status of the tasks through `/task:status` in your first reply after a session starts or resumes in the main checkout, and each time the owner asks. When a task session sends you a loose end outside its task, or leaves one in its last message, resolve it yourself or bring it to the owner.
+**Following tasks:** report the status of the tasks through `/task:status` in your first reply after a session starts or resumes in the main checkout, and each time the owner asks. When a task session sends you a question or a loose end outside its task, or leaves one in its last message, answer or resolve it yourself, or bring it to the owner as "Choices" says. Send the task each answer with SendMessage, and say whether the owner gave it.
 
 **Choices:** start every ready issue without asking the owner, and keep its session working until its PR is open or its result is on the issue. Ask the owner only in three cases:
 - You need a decision that no issue, rule or owner's comment answers.
 - A rule says the owner decides, such as parking an issue.
 - A permission check blocked an action.
+
+Ask in your reply, and give each question your pick and its reason. A question in the first case gets a timer. Run `sleep 1800 && echo '<task>: <question> Pick: <pick>'` in the background, with the same words in its description, and leave out the task for a question of your own. Its end notice then holds all you need, after a compaction too. When the owner answers, in your chat or in a task's window, stop that question's timer with TaskStop. When a timer ends, take its pick, say so, and go on. No timer runs for the other two cases, for a design task's questions, or for a draft PR that waits for the owner's word: these wait for the owner.
 
 **Worktrees:** all feature work happens in the task's worktree, never in the main checkout. Never call EnterWorktree.
 

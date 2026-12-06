@@ -1,3 +1,5 @@
+<!-- This README says only what a person runs, edits and deletes to use the template. How a
+template file works inside goes in that file's header comment. -->
 # template-python-service
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a Python
@@ -66,13 +68,8 @@ same when an update brings a target the `Makefile` already has. A first copy wri
 `.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave out
 those it already runs.
 
-Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
-default branch:
-
-```bash
-git push origin main main:staging main:develop
-gh repo edit --default-branch develop
-```
+Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
+[Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
 
 ### Move a project from two answers files to one
 
