@@ -1,3 +1,5 @@
+<!-- This README says only what a person runs, edits and deletes to use the template. How a
+template file works inside goes in that file's header comment. -->
 # template-python-service
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a Python
