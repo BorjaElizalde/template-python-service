@@ -33,6 +33,10 @@ LINT_AND_GATE = (
     "gate: lint-check typecheck security test\n\t@echo ok\n"
 )
 DUPLICATION = "duplication:\n\tuv run jscpd .\n"
+PYTHON_MK = "python.mk"
+BANDIT = "\tuv run bandit -r . -x ./.venv -ll -ii"
+GATE = "gate: lint-check typecheck security duplication test"
+SECURITY_AND_GATE = f"security:\n{BANDIT}\n\n{GATE}\n"
 
 
 def conflict(ours: str, theirs: str) -> str:
@@ -558,6 +562,17 @@ def test_a_target_added_to_the_makefile(want: str, target: str) -> None:
 )
 def test_a_recipe_line_that_runs_a_check_removed(want: str, old: str, new: str, file: str) -> None:
     assert answer(edit_call(MAKEFILE, old, new, file)) == want
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    cases(
+        ("gate leg dropped", GATE, "gate: lint-check typecheck duplication test"),
+        ("bandit's errors ignored", BANDIT, f"{BANDIT} || true"),
+    ),
+)
+def test_a_check_switched_off_in_python_mk(old: str, new: str) -> None:
+    assert answer(edit_call(PYTHON_MK, old, new, SECURITY_AND_GATE)) == STOP
 
 
 @pytest.mark.parametrize(
