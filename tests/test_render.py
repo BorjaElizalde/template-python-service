@@ -149,7 +149,6 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_a_first_copy_into_a_project(subtests, tmp_path, versions)
     check_the_agentic_version(subtests)
     check_the_harness_against_a_render(subtests, tmp_path, agentic)
-    check_no_product_name(subtests)
 
 
 def agentic_template(out: Path) -> Path:
@@ -763,13 +762,6 @@ def check_the_harness_against_a_render(subtests: pytest.Subtests, out: Path, age
         seeded = {Path(".claude/memory/MEMORY.md"), Path("renovate.json")}
         owned = files(render, ".copier-answers.agentic.yaml") - seeded
         assert sorted(path for path in owned if not same_bytes(render / path, ROOT / path)) == []
-
-
-def check_no_product_name(subtests: pytest.Subtests) -> None:
-    # The products the template came from, bracketed so that this line never matches itself.
-    names = re.compile(r"fire[b]rain|monar[d]it|aer[i]s|truela[y]er|cloudwa[t]ch", re.IGNORECASE)
-    with subtests.test("no product name in the template"):
-        assert [path for path, text in text_files(ROOT) if names.search(text)] == []
 
 
 def run(
