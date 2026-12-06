@@ -43,7 +43,8 @@
       "Bash(python:*)",
       "Bash(python3:*)",
       "Bash(claude -p:*)",
-      "Bash(claude --print:*)"
+      "Bash(claude --print:*)",
+      "AskUserQuestion"
     ]
   },
   "hooks": {
