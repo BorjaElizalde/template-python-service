@@ -41,12 +41,4 @@ reads a closing keyword only in a PR into the default branch.
 7. Mark the PR ready with `gh pr ready <n>`, unless the caller said to stop before this step: a
    task's session does, until its review steps end. Until then the PR is a draft, which nobody
    can merge and the gate skips: the gate runs on the head the PR has when it is marked ready.
-8. Stay with the PR until it merges: run `bash "${CLAUDE_SKILL_DIR}/scripts/await-pr.sh" <n>` in
-   the background, then return the PR URL and say that the PR waits for the owner's merge. The
-   script ends, and Claude Code wakes this session, when the PR merges or closes or a check on its
-   head fails. A push to `develop` fails the `up-to-date` check of each PR that lacks its commits.
-   - On a merged or closed PR, stop.
-   - On failed checks, read them with `gh pr checks <n>`. When a check other than `up-to-date`
-     failed, fix it, commit the fix and pass `/gate`. Then do steps 4 and 5 again, and this step.
-     When they push no new head, stop and report the failed checks instead: the script would end
-     at once on the same checks.
+8. Return the PR URL.

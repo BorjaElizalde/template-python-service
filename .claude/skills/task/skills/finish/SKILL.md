@@ -13,7 +13,7 @@ steps below, and return what it finished and each refusal.
 1. Read the issue with `gh issue view <n> -R BorjaElizalde/template-python-service --json state,title,comments` and its
    PRs with `gh pr list --state all --search "BorjaElizalde/template-python-service#<n>"`.
 2. An open issue closes only once its result is delivered: a merged PR that names it, or, for a
-   research or a design task, a result comment on the issue. Close it with
+   task with nothing to build, a result comment on the issue. Close it with
    `gh issue close <n> -R BorjaElizalde/template-python-service`. When the result is not delivered, stop and say what
    is missing.
 3. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" finish <n>`. On a refusal, report it and
