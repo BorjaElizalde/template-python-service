@@ -37,14 +37,12 @@ has_session_transcript() {
   ls "$transcripts"/*.jsonl >/dev/null 2>&1
 }
 
-# session_settings <mode>: the settings of a task's session. An execution session's Stop hook sends
-# it back to work when it ends its turn on a question; a design session asks the owner, so it drops
-# the hook.
-# claude --settings takes one file or JSON string, so the project's own settings join these the way
-# Claude Code joins its settings files: lists add up, and the project's other values win.
+# The settings of a task's session. claude --settings takes one file or JSON string, so the
+# project's own settings join these the way Claude Code joins its settings files: lists add up, and
+# the project's other values win.
 session_settings() {
-  jq -c -L "$HERE" --arg mode "$1" --slurpfile project "$MAIN/.claude/settings.project.json" \
-    'include "task"; session_settings($mode; $project[0])' "$MAIN/.claude/skills/task/session/settings.json"
+  jq -c -L "$HERE" --slurpfile project "$MAIN/.claude/settings.project.json" \
+    'include "task"; merge($project[0])' "$MAIN/.claude/skills/task/session/settings.json"
 }
 
 # launch_command <worktree> <name> <issue> <mode> [<claude option>...]: the command of a task's
@@ -62,14 +60,12 @@ launch_command() {
     first+=" Your orchestrator, the session that started this task, is \`$orchestrator\`."
   fi
   # Its own line, so that a failed join stops the start: claude ignores an empty --settings.
-  settings=$(session_settings "$4")
-  # Every session has its permission prompts denied, and AskUserQuestion goes through one, so no
-  # session gets the tool. claude takes one appended system prompt, so the command joins the words
-  # both modes share and the mode's own. The first prompt comes after -n: --disallowed-tools takes
-  # every value up to the next option.
+  settings=$(session_settings)
+  # claude takes one appended system prompt, so the command joins the words both modes share and
+  # the mode's own.
   command="exec claude ${5:+$(printf '%q ' "${@:5}")}--settings $(printf %q "$settings")"
   command+=" --append-system-prompt \"\$(cat $(printf %q "$files/prompt.md") $(printf %q "$files/$4.md"))\""
-  command+=" --disallowed-tools AskUserQuestion -n $(printf %q "$2") $(printf %q "$first")"
+  command+=" -n $(printf %q "$2") $(printf %q "$first")"
   printf '%s\n' "$command"
 }
 
