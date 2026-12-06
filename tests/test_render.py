@@ -218,12 +218,10 @@ def check_copies_of_the_newest_release(
             " answers file"
         )
     ):
-        excluded = (".git", ".copier-answers.*", "renovate.json", "MEMORY.md")
+        excluded = (".git", ".copier-answers.*", "renovate.json")
         assert differences(two_layers, project, *excluded) == []
         assert sorted(path.name for path in project.glob(".copier-answers.*")) == [ANSWERS]
         assert same_bytes(project / "renovate.json", agentic / "template/renovate.json")
-        memory = ".claude/memory/MEMORY.md"
-        assert same_bytes(project / memory, agentic / "template" / memory)
         answers = (project / ANSWERS).read_text().splitlines()
         assert "_commit: v1" in answers
         assert "worktree_root: ../trees" in answers
@@ -262,7 +260,7 @@ def check_copies_of_the_newest_release(
         git(two_layers, "rm", "-q", ".copier-answers.agentic.yaml")
         git(two_layers, "commit", "-qam", "Keep one answers file")
         copier("update", "-a", ANSWERS, "--vcs-ref", "v1", cwd=two_layers)
-        excluded = (".git", "Makefile", "renovate.json", "MEMORY.md")
+        excluded = (".git", "Makefile", "renovate.json")
         assert differences(two_layers, project, *excluded) == []
         assert "own:" in (two_layers / "Makefile").read_text().splitlines()
         assert (two_layers / "renovate.json").read_text() == "{}\n"
@@ -758,9 +756,8 @@ def check_the_harness_against_a_render(subtests: pytest.Subtests, out: Path, age
     render = out / "self"
     copier("copy", "--vcs-ref", "HEAD", "--data-file", answers, agentic, render)
     with subtests.test("this repository's harness matches a render of its agentic answers"):
-        # template-agentic seeds these once (_skip_if_exists), so they are the project's.
-        seeded = {Path(".claude/memory/MEMORY.md"), Path("renovate.json")}
-        owned = files(render, ".copier-answers.agentic.yaml") - seeded
+        # template-agentic seeds renovate.json once (_skip_if_exists), so it is the project's.
+        owned = files(render, ".copier-answers.agentic.yaml", "renovate.json")
         assert sorted(path for path in owned if not same_bytes(render / path, ROOT / path)) == []
 
 

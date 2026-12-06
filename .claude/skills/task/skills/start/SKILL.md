@@ -4,8 +4,8 @@ description: Use to start, open or resume the session of any task or subagent â€
 allowed-tools: Bash(bash:*)
 ---
 
-Every subagent session belongs to one issue in BorjaElizalde/template-python-service and works in its own worktree,
-research tasks included. The same steps start a new task and pick up an existing one.
+Every subagent session belongs to one issue in BorjaElizalde/template-python-service and works in its own worktree.
+The same steps start a new task and pick up an existing one.
 
 1. Find the issue. Given a number, use it. Otherwise search the open issues with
    `gh issue list -R BorjaElizalde/template-python-service --state open --search "<keywords>"` and reuse one that
@@ -13,10 +13,7 @@ research tasks included. The same steps start a new task and pick up an existing
    "Write an issue" below says. On an existing issue, add what was settled since as a comment,
    written the same way.
 2. Pick the branch type. It is the task's mode, for the task's life:
-   - **Execution**, the default: `feat`, `fix`, `refactor` or `chore` for a change, `research`
-     for a task whose result is an answer. Its session works alone, and waits for the owner only
-     at its draft PR: to let a task through its draft, quote the owner saying so in the issue's
-     "The owner's decisions".
+   - **Execution**, the default: `feat`, `fix`, `refactor` or `chore`. Its session works alone.
    - **Design**: `design`, only when the owner asks to work the task out together ("with me",
      "let's design", "let's discuss"), never on your own guess. Its session asks the owner, in
      its tmux window, what is the owner's to decide, then builds what they decided itself, as an
@@ -59,8 +56,7 @@ something to put in them:
 ```markdown
 ## Problem
 What is wrong or missing today, whom it costs and how, and the evidence: `file:line`, an issue,
-an error, a number, the owner's words quoted. For a research task, the question and why its
-answer is needed.
+an error, a number, the owner's words quoted.
 
 ## The owner's decisions
 Only what the owner decided, quoted in the owner's words, which the session follows.
@@ -92,7 +88,7 @@ No agent starts an issue that is blocked or parked. GitHub holds both facts:
 
 ## Plan a backlog
 
-When the owner says "plan X", start a `research` task for it, whose session works alone. When the
+When the owner says "plan X", start a `chore` task for it, whose session works alone. When the
 owner says "plan X with me", start a `design` task, whose session works the plan out with them.
 Either issue's body asks its session to:
 
@@ -105,5 +101,5 @@ Either issue's body asks its session to:
    `bash .claude/skills/task/scripts/task.sh park <n> "planned in #<this issue>, waits for the owner's review"`;
 5. post, as its result, a comment on this issue that lists them in order.
 
-A research session never waits for the owner, who corrects its plan afterwards. Either way, the
+A `chore` session never waits for the owner, who corrects its plan afterwards. Either way, the
 owner tells the main session which issues to release.
