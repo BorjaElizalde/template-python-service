@@ -28,9 +28,6 @@ def backlog_lines($tasks):
 def merge($other): reduce ($other | to_entries[]) as {key: $key, value: $value} (.;
   .[$key] |= if type == "object" then merge($value) elif type == "array" then . + $value else $value end);
 
-def session_settings($mode; $project):
-  if $mode == "design" then del(.hooks.Stop) end | merge($project);
-
 def pr_line:
   if length == 0 then "no PR" else .[0]
   | "PR #\(.number) \(if .isDraft then "draft" else .state | ascii_downcase end), \(checks::verdict)"

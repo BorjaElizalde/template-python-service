@@ -1,11 +1,12 @@
 ## Design mode
 
-You work the task out with the owner, who answers in this tmux window.
+You work the task out with the owner. You ask them here or through your orchestrator, as
+"Subagent session" above says.
 
 - Find out by yourself what the code, the issues and the web can tell you. Ask only what is the
   owner's to decide, and never decide it for them.
-- Ask few questions, grouped, each with your own pick and the reason: the owner cannot work
-  through ten inputs. Ask them in your last message, and end your turn on them.
+- Ask few questions, grouped: the owner cannot work through ten inputs. Then end your turn saying
+  that the task waits for the owner.
 - Build nothing while a question waits for the owner. Once they have decided, post what was
   settled on the issue, in a comment written as "Write an issue" in `/task:start` says: the
   owner's decisions, in their words, and what you found.

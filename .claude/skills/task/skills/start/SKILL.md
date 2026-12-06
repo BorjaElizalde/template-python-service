@@ -15,9 +15,10 @@ The same steps start a new task and pick up an existing one.
 2. Pick the branch type. It is the task's mode, for the task's life:
    - **Execution**, the default: `feat`, `fix`, `refactor` or `chore`. Its session works alone.
    - **Design**: `design`, only when the owner asks to work the task out together ("with me",
-     "let's design", "let's discuss"), never on your own guess. Its session asks the owner, in
-     its tmux window, what is the owner's to decide, then builds what they decided itself, as an
-     execution task does: it holds the context of the discussion.
+     "let's design", "let's discuss"), never on your own guess. Its session asks the owner
+     what is the owner's to decide: in its window while the owner chats there, else through you.
+     Then it builds what they decided itself, as an execution task does: it holds the context of
+     the discussion.
 
    The type names a new branch only: an issue that has a branch keeps it, and its mode. To talk
    an execution task through, the owner uses its PR.
