@@ -59,12 +59,12 @@ uvx copier update -a .copier-answers.python-service.yaml
 With Renovate, each release comes as an update PR.
 
 The template writes these files once and never updates them, so they are the project's: `Makefile`,
-`pyproject.toml`, `.gitignore`, `renovate.json`, `.claude/memory/MEMORY.md` and
-`.claude/settings.project.json`. A first copy keeps the ones the repository already has. Merge the
-template's copy into each, from `template/` at the release's tag. Then delete each target and
-setting that the template already defines. Do the same when an update brings a target the `Makefile`
-already has. A first copy writes the template's `.pre-commit-config.yaml`: put the repository's own
-hooks back after `template-hooks`, and leave out those it already runs.
+`pyproject.toml`, `.gitignore`, `renovate.json` and `.claude/settings.project.json`. A first copy
+keeps the ones the repository already has. Merge the template's copy into each, from `template/` at
+the release's tag. Then delete each target and setting that the template already defines. Do the
+same when an update brings a target the `Makefile` already has. A first copy writes the template's
+`.pre-commit-config.yaml`: put the repository's own hooks back after `template-hooks`, and leave out
+those it already runs.
 
 Once per repository, create `main`, `staging` and `develop` on GitHub, with `develop` as the
 default branch, and turn on Dependabot alerts, so that GitHub reports each dependency with a known

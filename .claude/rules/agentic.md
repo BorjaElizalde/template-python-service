@@ -37,6 +37,8 @@ Use standard git commands (`git status`, `git diff`, `git log`) without the `-C`
 
 **Tasks:** every task, and every subagent session, is an issue in BorjaElizalde/template-python-service, with its own worktree and session: start it with `/task:start`. Write each issue, and each comment that briefs a task, as "Write an issue" in `/task:start` says. Only the owner's word parks or releases an issue.
 
+**Public repositories:** BorjaElizalde/template-agentic and each stack template, such as BorjaElizalde/template-python-service, are public. The projects built from them are private. So an issue, a PR, a comment or a file that a session writes in one of these repositories names no private project. It quotes none of a private project's code, data or issues either. It says what happened in general terms, such as "a project built from the template lost a task's input files".
+
 **Following tasks:** report the status of the tasks through `/task:status` in your first reply after a session starts or resumes in the main checkout, and each time the owner asks. When a task session sends you a loose end outside its task, or leaves one in its last message, resolve it yourself or bring it to the owner.
 
 **Choices:** start every ready issue without asking the owner, and keep its session working until its PR is open or its result is on the issue. Ask the owner only in three cases:
@@ -46,6 +48,14 @@ Use standard git commands (`git status`, `git diff`, `git log`) without the `-C`
 
 **Worktrees:** all feature work happens in the task's worktree, never in the main checkout. Never call EnterWorktree.
 
-**Memory:** .claude/memory/ is yours, and .claude/agent-memory/<agent>/ is the memory of an agent whose definition sets `memory: project`; both commit on the branch and are reviewed in its PR. Write a memory only when a later session needs it and cannot find it in the repo: no history, no framing against an earlier state, nothing the code or .claude/rules/ already says.
+**Lessons:** Auto memory is off, so a session writes each lesson into the repository itself. A lesson is a correction from the owner, or a trap that a review finds and no rule names. Most lessons end as a change to the code, or as nothing: write nothing the code or the rules already say. Put each other lesson in the first of these places that fits:
+
+1. A trap the code can remove: fix the code, and write no note.
+2. A fact about one function or file: a comment there, only when the comment rule in `.claude/rules/conventions.md` allows one. When it does not, change the code so that it shows the fact, or drop the lesson.
+3. A fact about one kind of file or one part of the tree: the path-scoped rule in `.claude/rules/` for its topic, or a new one.
+4. A fact about the whole project: the project's `CLAUDE.md`.
+5. How the owner wants sessions to work in every project: the rules of the agentic template. Open an issue for it in BorjaElizalde/template-agentic. A task there adds the rule, and each project gets it at its next update.
+
+A task's session writes the lesson in its own PR. A main session sends the lesson to the task it concerns, or starts a task for it. A reviewer edits nothing: it reports the lesson as a finding that names the line to add and its place.
 
 **Files:** YAML files end in `.yaml`; `.yml` only where a tool requires that exact name.

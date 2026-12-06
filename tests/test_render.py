@@ -149,7 +149,6 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_a_first_copy_into_a_project(subtests, tmp_path, versions)
     check_the_agentic_version(subtests)
     check_the_harness_against_a_render(subtests, tmp_path, agentic)
-    check_no_product_name(subtests)
 
 
 def agentic_template(out: Path) -> Path:
@@ -219,12 +218,10 @@ def check_copies_of_the_newest_release(
             " answers file"
         )
     ):
-        excluded = (".git", ".copier-answers.*", "renovate.json", "MEMORY.md")
+        excluded = (".git", ".copier-answers.*", "renovate.json")
         assert differences(two_layers, project, *excluded) == []
         assert sorted(path.name for path in project.glob(".copier-answers.*")) == [ANSWERS]
         assert same_bytes(project / "renovate.json", agentic / "template/renovate.json")
-        memory = ".claude/memory/MEMORY.md"
-        assert same_bytes(project / memory, agentic / "template" / memory)
         answers = (project / ANSWERS).read_text().splitlines()
         assert "_commit: v1" in answers
         assert "worktree_root: ../trees" in answers
@@ -263,7 +260,7 @@ def check_copies_of_the_newest_release(
         git(two_layers, "rm", "-q", ".copier-answers.agentic.yaml")
         git(two_layers, "commit", "-qam", "Keep one answers file")
         copier("update", "-a", ANSWERS, "--vcs-ref", "v1", cwd=two_layers)
-        excluded = (".git", "Makefile", "renovate.json", "MEMORY.md")
+        excluded = (".git", "Makefile", "renovate.json")
         assert differences(two_layers, project, *excluded) == []
         assert "own:" in (two_layers / "Makefile").read_text().splitlines()
         assert (two_layers / "renovate.json").read_text() == "{}\n"
@@ -322,6 +319,19 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         rules = project / ".claude/rules"
         assert [
             rule for rule in PYTHON_RULES if front_matter_paths(rules / rule) != ["**/*.py"]
+        ] == []
+    with subtests.test("the configuration rule loads for each file of the deployment surface"):
+        globs = front_matter_paths(project / ".claude/rules/configuration.md")
+        deployment_surface = [
+            "Dockerfile",
+            "deploy/compose.yaml",
+            "Makefile",
+            ".github/workflows/build.yaml",
+        ]
+        assert [
+            file
+            for file in deployment_surface
+            if not any(Path(file).full_match(glob) for glob in globs)
         ] == []
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
@@ -746,17 +756,9 @@ def check_the_harness_against_a_render(subtests: pytest.Subtests, out: Path, age
     render = out / "self"
     copier("copy", "--vcs-ref", "HEAD", "--data-file", answers, agentic, render)
     with subtests.test("this repository's harness matches a render of its agentic answers"):
-        # template-agentic seeds these once (_skip_if_exists), so they are the project's.
-        seeded = {Path(".claude/memory/MEMORY.md"), Path("renovate.json")}
-        owned = files(render, ".copier-answers.agentic.yaml") - seeded
+        # template-agentic seeds renovate.json once (_skip_if_exists), so it is the project's.
+        owned = files(render, ".copier-answers.agentic.yaml", "renovate.json")
         assert sorted(path for path in owned if not same_bytes(render / path, ROOT / path)) == []
-
-
-def check_no_product_name(subtests: pytest.Subtests) -> None:
-    # The products the template came from, bracketed so that this line never matches itself.
-    names = re.compile(r"fire[b]rain|monar[d]it|aer[i]s|truela[y]er|cloudwa[t]ch", re.IGNORECASE)
-    with subtests.test("no product name in the template"):
-        assert [path for path, text in text_files(ROOT) if names.search(text)] == []
 
 
 def run(
