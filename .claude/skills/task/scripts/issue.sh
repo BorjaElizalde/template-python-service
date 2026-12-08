@@ -14,15 +14,16 @@ park() {
   echo "✓ issue $1 parked: $2"
 }
 
-# plan <issue> <file>: an issue holds one plan, so a run that finds the comment under PLAN_HEADING
-# gives it the file's text and posts none. Every run pins it: GitHub keeps one pinned comment per
-# issue, and a pin on a pinned comment changes nothing. A comment's URL ends in the id the REST API
-# knows it by.
+# plan <issue> <file>: an issue keeps its first plan as it was posted, and one final plan, the
+# second comment under PLAN_HEADING. So a run that finds the final plan gives it the file's text,
+# and any other run posts the file as a new comment. Every run pins the plan it wrote: GitHub keeps
+# one pinned comment per issue, so a new pin takes the pin off the first plan, and a pin on a pinned
+# comment changes nothing. A comment's URL ends in the id the REST API knows it by.
 plan() {
   local text body url
   text=$(cd "$CALLER" && cat "$2")
   body=$PLAN_HEADING$'\n\n'$text
-  url=$(gh issue view "$1" -R "$ISSUES_REPO" --json comments | plan_urls | tail -n 1)
+  url=$(gh issue view "$1" -R "$ISSUES_REPO" --json comments | plan_urls | sed -n 2p)
   if [ -n "$url" ]; then
     gh api -X PATCH "repos/$ISSUES_REPO/issues/comments/${url##*-}" -f body="$body" >/dev/null
   else
