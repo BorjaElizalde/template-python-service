@@ -1,3 +1,5 @@
+[//]: # (From the agentic template: change the template, not this copy.)
+
 ## Readable code
 
 Code is readable when a person who knows the problem can follow it from the code alone, and finds
