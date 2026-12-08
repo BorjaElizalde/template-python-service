@@ -1,3 +1,5 @@
+[//]: # (From the agentic template: change the template, not this copy.)
+
 ## Judgment Guidelines
 
 Any judgment call you need to take, or you want to delegate, is decided against the two
@@ -31,6 +33,18 @@ stop at the first one that leaves it out:
 1. Does it need to exist: did the issue ask for it?
 2. Does this codebase already have it?
 3. Does the standard library, the platform or an installed dependency do it?
+
+These signs show needless complexity, and what will raise the cost of maintaining the repository:
+
+- a layer or method that only passes its arguments on;
+- a module whose interface is wide and hides little, so its callers must learn its inside too;
+- one decision, one detail or one list kept in several places, so a change must find each copy;
+- two ways to do one task;
+- state with more than one owner;
+- a dependency, a tool or a manual step that someone must keep working after the task.
+
+Keep an abstraction, flag, layer or parameter only when you can show that the task needs it. A
+"deliberately kept" is no reason: say why the thing is needed, or build an alternative without it.
 
 ## Git
 Use standard git commands (`git status`, `git diff`, `git log`) without the `-C` flag when working in this directory. The `-C` flag is unnecessary and triggers extra permission prompts.
