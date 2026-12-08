@@ -3,7 +3,7 @@ paths:
   - "tests/**/*.py"
 ---
 
-From the python-service template: change the template, not this copy.
+[//]: # (From the python-service template: change the template, not this copy.)
 
 # Testing the API
 
