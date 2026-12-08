@@ -13,6 +13,8 @@ paths:
   - "**/.ruff.toml"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Skipped checks
 
 - Python's skipped checks are `# noqa`, `# pyright: ignore`, `# nosec`, `# pragma: no cover`,

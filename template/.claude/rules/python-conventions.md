@@ -3,6 +3,8 @@ paths:
   - "**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Python conventions
 
 ## Error Handling

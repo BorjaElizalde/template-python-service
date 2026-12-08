@@ -3,6 +3,8 @@ paths:
   - "tests/**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Testing conventions
 
 - Every test has three steps: build the case's data (an edge case lives in the data), call the

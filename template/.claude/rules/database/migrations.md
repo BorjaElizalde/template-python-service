@@ -3,6 +3,8 @@ paths:
   - "**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Migration conventions
 
 - A revision must emit the same SQL forever: hardcode value lists, name maps, and timestamps

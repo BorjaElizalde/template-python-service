@@ -3,6 +3,8 @@ paths:
   - "tests/**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Testing with the database
 
 - Functional tests with real PostgreSQL (testcontainer) - no DB mocking

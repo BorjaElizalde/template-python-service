@@ -3,6 +3,8 @@ paths:
   - "**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # MCP conventions
 
 - MCP tools and the MCP response models have outside-facing docstrings: the LLM reads them

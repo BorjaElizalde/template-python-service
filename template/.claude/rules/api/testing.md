@@ -3,6 +3,8 @@ paths:
   - "tests/**/*.py"
 ---
 
+From the python-service template: change the template, not this copy.
+
 # Testing the API
 
 - For nearly every test the boundary is an endpoint, called through the `client` fixture; a few
