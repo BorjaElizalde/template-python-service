@@ -2,6 +2,7 @@
 paths:
   - "tests/**/*.py"
 ---
+[//]: # (From the python-service template: change the template, not this copy.)
 
 # Testing the API
 
@@ -9,7 +10,8 @@ paths:
   call an MCP tool with `call_tool`
 - A read checks the response against the case's data. After a write, a GET is not the check: it
   shows only what the API exposes
-- The check of the OpenAPI document lives in `tests/contracts/`
+- The check of the OpenAPI document is a contract check. It lives in
+  `tests/unit/api/test_openapi.py`
 
 Two harness behaviours produce a green test for the wrong reason:
 - **Cookie jar.** A cookie set via `client.cookies.set` lands under a different domain entry from
