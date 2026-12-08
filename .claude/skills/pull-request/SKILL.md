@@ -23,9 +23,10 @@ reads a closing keyword only in a PR into the default branch.
 3. Look for an open PR with the same head and base, so that no duplicate opens.
 4. Bring the branch up to date with `git fetch origin develop`, then
    `git merge --no-edit origin/develop`: a PR whose branch lacks `develop`'s newest commits opens
-   with a failed `up-to-date` check. A clean merge needs no gate before the push: CI's gate checks
-   the head the PR has when it is ready. When the merge stops on a conflict, resolve it, pass
-   `/gate` on the result, then commit the merge.
+   with a failed `up-to-date` check. When the PR stays a draft after this run, pass `/gate` on the
+   result before the push: CI's gate skips a draft, and checks the head the PR has when it is
+   ready. When the merge stops on a conflict, resolve it, pass `/gate` on the result, then commit
+   the merge.
 5. Push with `git push -u origin HEAD`: a new worktree's branch tracks its base,
    `origin/develop`, until then.
 6. Read `git diff origin/develop...HEAD` and, when the branch is named `<type>/<n>-<slug>`, its
@@ -35,6 +36,13 @@ reads a closing keyword only in a PR into the default branch.
    imperative title (≤40 characters) and a body a person can follow without the diff open:
    - Open with why the PR exists: the problem it solves, or the need behind it.
    - Then say what it changes, in plain prose.
+   - When the PR stays a draft after this run, then list its loose ends under the heading
+     `## Loose ends`, one list item each. A loose end is anything the change leaves open.
+     Caveats are loose ends: a limit of the change, something you did not verify or run, or a
+     part of the issue you left out. The code review reads them there. Before you mark the PR
+     ready, close each one as "Leave no loose end" in your session's instructions says, and drop
+     one that no change can close. So a ready PR's body has no `## Loose ends`. The gate is not a
+     loose end, since CI runs it.
    - Leave out a test plan and the gate result.
    - On a `<type>/<n>-<slug>` branch, add `Closes BorjaElizalde/template-python-service#<n>`: task issues
      live in that repo.
