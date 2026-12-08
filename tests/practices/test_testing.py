@@ -47,13 +47,20 @@ def test_a_new_test_in_any_shape_reminds(content: str) -> None:
 @pytest.mark.parametrize(
     ("want", "rel", "stack"),
     cases(
+        ("no part: a test", REMIND, TEST_MODULE, NO_PART),
         (
-            "a contract-like file outside tests/contracts",
-            REMIND,
+            "contract check: the OpenAPI document",
+            SILENT,
             "tests/unit/api/test_openapi.py",
             EVERY_PART,
         ),
-        ("no part: a test", REMIND, TEST_MODULE, NO_PART),
+        (
+            "batch: an OpenAPI test is no contract check",
+            REMIND,
+            "tests/unit/api/test_openapi.py",
+            BATCH,
+        ),
+        ("a test beside the OpenAPI check", REMIND, "tests/unit/api/test_case.py", EVERY_PART),
         (
             "batch: a migration test is no contract check",
             REMIND,
@@ -74,19 +81,9 @@ def test_where_a_new_test_reminds(want: str, rel: str, stack: Stack) -> None:
     assert answer(write_call(rel, DIRECT), stack) == want
 
 
-@pytest.mark.parametrize(
-    ("rel", "content"),
-    cases(
-        (
-            "contract check: the OpenAPI document",
-            "tests/contracts/test_openapi.py",
-            'def test_x():\n    assert app.openapi()["paths"]\n',
-        ),
-        ("new helper in a test file", TEST_MODULE, 'def _rows():\n    return sanitize("a")\n'),
-    ),
-)
-def test_a_contract_check_or_a_new_helper_is_silent(rel: str, content: str) -> None:
-    assert answer(write_call(rel, content), EVERY_PART) == SILENT
+def test_a_new_helper_in_a_test_file_is_silent() -> None:
+    helper = 'def _rows():\n    return sanitize("a")\n'
+    assert answer(write_call(TEST_MODULE, helper), EVERY_PART) == SILENT
 
 
 @pytest.mark.parametrize(
