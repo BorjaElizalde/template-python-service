@@ -37,15 +37,13 @@ def check(edit: Edit, new: PythonFile, old: PythonFile | None, stack: Stack) -> 
 
 def needs_a_boundary(rel: str, stack: Stack) -> bool:
     # The contract checks are the only tests that need no boundary; adding one is a reviewed change.
-    contract_checks = [
-        "contracts",
-        "config_integrity",
-        *(["migrations"] if "database" in stack.parts else []),
-    ]
-    return (
-        re.fullmatch(r"tests/(.+/)?test_[^/]+\.py", rel) is not None
-        and rel.split("/")[1] not in contract_checks
+    contract_checks = (
+        "tests/config_integrity/",
+        *(["tests/unit/api/test_openapi.py"] if "api" in stack.parts else []),
+        *(["tests/migrations/"] if "database" in stack.parts else []),
     )
+    is_test_file = re.fullmatch(r"tests/(.+/)?test_[^/]+\.py", rel) is not None
+    return is_test_file and not rel.startswith(contract_checks)
 
 
 def tests(tree: ast.Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:

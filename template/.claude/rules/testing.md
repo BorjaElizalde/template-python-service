@@ -11,8 +11,11 @@ paths:
   reach a branch, give the data that makes the boundary reach it; never call the internal
   function. If no data can make a boundary reach a branch, the branch is dead code: remove it
   rather than test it
-- The contract and shipped-data checks need no boundary. They live in their own folders:
-  `tests/contracts/` (public contracts) and `tests/config_integrity/` (the config files)
+- `tests/unit/` mirrors the package, folder by folder: the tests of the package's `api/mcp/` live
+  in `tests/unit/api/mcp/`
+- The contract and shipped-data checks need no boundary. A check of a public contract lives in
+  `tests/unit/` like any other test. The config files are outside the package, so their checks
+  have a folder of their own, `tests/config_integrity/`
 - External APIs mocked (third-party providers, OAuth), internal services real
 - Never test an internal function: the boundary that uses it covers its behaviour. A test that
   calls a helper pins how the code works, so a refactor breaks it even when nothing a consumer
