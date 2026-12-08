@@ -5,7 +5,8 @@ allowed-tools: Bash(bash:*)
 ---
 
 1. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" cleanup`, then
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" status`.
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/task.sh" status`. A finish that the cleanup refused for
+   commits that no merged PR holds waits for your decision, as `/task:finish` says.
 2. Read each task's issue with `gh issue view <n> -R BorjaElizalde/template-python-service --json title,body,comments`,
    for any `Owner steps` comment, and the last message of each session that is idle or waiting.
 3. A line that ends in `needs attention` asks for a move. Make it by the first case that fits. A
