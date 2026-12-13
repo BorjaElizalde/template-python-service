@@ -1,0 +1,4 @@
+# From the agentic template: change the template, not this copy.
+# Its presence makes this repository a workspace: each submodule that holds the agentic template's
+# task scripts opens its task windows in this repository's tmux, named after this folder, and labels
+# each issue its sessions create with its own folder's name. Nothing reads what the file holds.

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# From the agentic template: change the template, not this copy.
+# await-pieces.sh <issue>: returns once one more sub-issue of the issue has closed, or at once when
+# every one has, and says how many have. A piece can take days to close, as when it waits for the
+# owner's merge, so it has no deadline.
+set -euo pipefail
+# The render's answers: KEY=VALUE lines, with no code in them to check. Tried pointing shellcheck
+# at the file with source= and -x, but it would then check data, not code.
+# shellcheck disable=SC1091
+. "$(dirname "$0")/../../../agentic.conf"
+
+issue=$1
+
+# Sets closed and total to how many sub-issues of the issue have closed, of how many.
+read_pieces() {
+  local counts
+  counts=$(gh issue view "$issue" -R "$ISSUES_REPO" --json subIssuesSummary \
+    -q '.subIssuesSummary | "\(.completed) \(.total)"') || return
+  closed=${counts% *}
+  total=${counts#* }
+}
+
+read_pieces
+first=$closed
+# A read that fails is read again a minute later.
+while [ "$closed" -lt "$total" ] && [ "$closed" -eq "$first" ]; do
+  sleep 60
+  read_pieces || true
+done
+echo "issue $issue: $closed of its $total pieces closed"
