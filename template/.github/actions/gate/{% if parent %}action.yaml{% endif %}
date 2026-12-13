@@ -1,0 +1,8 @@
+# From the agentic template: change the template, not this copy.
+name: Gate
+description: Run the parent's make gate.
+runs:
+  using: composite
+  steps:
+    - run: make gate
+      shell: bash
