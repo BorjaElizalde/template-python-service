@@ -45,9 +45,9 @@ rename is large but low risk.
 Each reviewer posts its review on GitHub, then returns it to you: `plan-reviewer` on the issue
 and `code-reviewer` on the PR. Before you act on a review's findings, post your reply beside it.
 Head it with the review's heading and `reply`, as in `## Plan review reply`, then give one line
-per finding: what you do about it, or why you do nothing. Post the reply from a file with
-`--body-file <file>`: the Bash guard reads a heredoc as part of the command, and blocks a git
-command it finds there. A review that found nothing gets no reply.
+per finding: what you do about it, or why you do nothing. Post the reply on the input of
+`--body-file -` from a quoted heredoc: in double quotes, the shell would run each command in
+backticks. A review that found nothing gets no reply.
 
 Once the plan is posted, spawn the `plan-reviewer` agent on it. When its review finds that no part
 of the task's problem is real and needs addressing, build nothing: the owner decides whether the
