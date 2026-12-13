@@ -1,11 +1,12 @@
 ---
 name: release
 description: Use when `develop` is ready to ship to `main` — promotes it to `staging`, then to `main`, waiting on checks and merging each PR.
-allowed-tools: Bash(bash:*), Bash(gh pr merge:*)
+allowed-tools: Bash(bash:*), Bash(gh pr merge:*), Bash(gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/staging:*)
 ---
 
 ## Release context
 
+- `staging` and `main` on GitHub: !`git ls-remote origin refs/heads/staging refs/heads/main`
 - `develop` → `staging` pending: !`git fetch origin develop staging --quiet 2>/dev/null; git --no-pager log origin/staging..origin/develop --first-parent --oneline`
 - `develop` → `staging` open PR: !`gh pr list --base staging --head develop --state open --json url --jq '.[].url'`
 - `staging` → `main` pending: !`git fetch origin staging main --quiet 2>/dev/null; git --no-pager log origin/main..origin/staging --first-parent --oneline`
@@ -30,6 +31,15 @@ Every merge is `gh pr merge <pr> --merge`. Never squash, never rebase: a squash 
 target commits the source never had, so the branches drift apart and the next promotion conflicts.
 
 ## 1. Pick the starting leg
+
+No `staging` on GitHub → GitHub deleted it after the last release merged it into `main`. When
+"Automatically delete head branches" is on, GitHub deletes the head branch of each merged PR,
+unless a ruleset keeps the branch. Create `staging` at `main`'s commit from the first context line.
+Run this command word for word, so that it runs without a prompt:
+`gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/staging -f sha=<main's commit>`. Name the
+creation in the closing report. The context's fetches failed without `staging`, so its pending
+lists come from old refs. Fetch `develop`, `staging` and `main`, run the two pending `git log`
+lines again, and pick the leg from their output.
 
 Nothing pending on any leg → the release is already out; say so and stop. An empty earlier leg
 with a later leg pending → an earlier release half-landed; resume at the first pending leg. An open
