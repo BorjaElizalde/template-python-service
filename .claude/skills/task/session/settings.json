@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"Nobody answers permission prompts in a subagent session. Reach the goal within your permissions, or stop and report what is blocked.\"}}}'"
+            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"Nobody answers permission prompts in a subagent session. Reach the goal within your permissions, or send the blocked step to your orchestrator, as your prompt says.\"}}}'"
           }
         ]
       }

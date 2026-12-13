@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# Bash guard: the git and shell policy of the worktree workflow.
-# Pure bash 3.2 regex via [[ =~ ]] — NO grep (grep can be a ugrep shim, which
-# mis-parses flags like --force-with-lease).
-# Every function here runs: any_segment calls each segment_* check by the name it is given, and the
-# checks call the rest. Tried one directive on each segment_* check, but their helpers stay flagged.
-# shellcheck disable=SC2329
-set -uo pipefail
+# Bash guard: the git and shell policy of the worktree workflow. It reads the command as the shell
+# does, into simple commands and their words, and checks the words of each simple command. Past
+# the hook timeout the guard fails open, so its time must grow in step with the command's length.
+# Pure bash 3.2 regex via [[ =~ ]] — NO grep (grep can be a ugrep shim, which mis-parses flags).
+# -f: the guard splits command text into words, and must never expand it into file names.
+set -fuo pipefail
+# Bytes: the guard looks for ASCII only, and bash takes bytes apart several times faster.
+LC_ALL=C
 
 COMMAND="$(jq -r '.tool_input.command')"
 
@@ -19,105 +20,110 @@ if [ -f "$HERE/../agentic.conf" ]; then
   done <"$HERE/../agentic.conf"
 fi
 
-RE_PUSH='(^|[[:space:]&;|])git[[:space:]]+([^&|;]*[[:space:]])?push([[:space:]]|$)'
-# git's -c <key=value> and -C <dir> before a subcommand. Push reads any words there, a shape that
-# for switch, reset or commit would also match `git help checkout`.
-RE_GIT_OPTS='(-[Cc][[:space:]]+[^[:space:]]+[[:space:]]+)*'
-RE_SWITCH="(^|[[:space:]&;|])git[[:space:]]+$RE_GIT_OPTS(switch|checkout)([[:space:]]|$)"
-RE_NEWBRANCH='(switch|checkout)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*(-c|-b|-C|-B)([[:space:]]|$)'
-RE_FILEISH='checkout[[:space:]]+(--([[:space:]]|$)|\.([[:space:]]|$)|--[[:space:]])'
-RE_SWITCH_TO="(^|[[:space:]&;|])git[[:space:]]+$RE_GIT_OPTS(switch|checkout)[[:space:]]+([^[:space:]-][^[:space:]]*)"
-RE_TASK_BRANCH='^[^/]+/([0-9]+)-'
-RE_PROT_TOKEN='(^|[[:space:]:=])(develop|staging|main)([[:space:]:]|$)'
+# RE_RM_ROOT and RE_PROT_REMOTE_REF read words joined, with a blank before and after each word.
+RE_RM_ROOT=' -([a-zA-Z]*[rR][a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*[rR])[a-zA-Z]* (.* )?(/|~|[$]HOME|[$][{]HOME[}])/?[*]? '
+RE_PROT_REMOTE_REF=' (origin|upstream)/(main|staging|develop)[~^@ ]'
 RE_PROT_BRANCH='^(develop|staging|main)$'
-RE_RMRF='(^|[[:space:]&;|])rm[[:space:]]+(-[a-zA-Z]*[rR][a-zA-Z]*[fF]|-[a-zA-Z]*[fF][a-zA-Z]*[rR])([[:space:]]+--)?[[:space:]]+"?(/|~|[$]HOME|[$][{]HOME[}])"?/?[*]?"?([[:space:]]|$)'
-RE_RESET="git[[:space:]]+${RE_GIT_OPTS}reset[[:space:]]+--hard[[:space:]]+(origin|upstream)/(main|staging|develop)"
-RE_DIR_C='git[[:space:]]+-C[[:space:]]+([^[:space:]]+)'
-RE_DIR_CD='(^|[;&|])[[:space:]]*cd[[:space:]]+([^[:space:];&|]+)'
-RE_TWOTOKENS='[[:space:]]+[^[:space:]-][^[:space:]]*[[:space:]]+[^[:space:]-][^[:space:]]*'
-RE_COMMIT="(^|[[:space:]&;|])git[[:space:]]+${RE_GIT_OPTS}commit([[:space:]]|$)"
-RE_NO_VERIFY='(^|[[:space:]])--no-verify([[:space:]=]|$)'
-RE_SHORT_N='(^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$)'
-RE_HOOK_ENV='(^|[[:space:]])(SKIP|HUSKY)=[^[:space:]]'
-RE_HOOK_ENV_EXPORT='(^|[[:space:];&|])export[[:space:]]+(SKIP|HUSKY)='
-RE_HOOKS_PATH='(^|[[:space:]&;|])git[[:space:]].*core\.hooksPath'
-RE_PR_MERGE='(^|[[:space:]&;|])gh[[:space:]]+([^&|;]*[[:space:]])?pr[[:space:]]+merge([[:space:]]|$)'
-RE_MERGE_COMMIT='^[[:space:]]*gh[[:space:]]+pr[[:space:]]+merge[[:space:]]+([^[:space:]-][^[:space:]]*)[[:space:]]+--merge[[:space:]]*$'
-RE_MERGE_SQUASH='^[[:space:]]*gh[[:space:]]+pr[[:space:]]+merge[[:space:]]+([^[:space:]-][^[:space:]]*)[[:space:]]+--squash[[:space:]]+--match-head-commit[[:space:]]+([^[:space:]]+)[[:space:]]*$'
-RE_GH_API='(^|[[:space:]&;|])gh[[:space:]]+api([[:space:]]|$)'
+RE_TASK_BRANCH='^[^/]+/([0-9]+)-'
+RE_SHELL_C='^-[a-zA-Z]*c[a-zA-Z]*$'
+RE_NO_VERIFY='^--no-verify(=|$)'
+RE_SHORT_N='^-[a-zA-Z]*n[a-zA-Z]*$'
+RE_HOOK_ENV='(^| )(SKIP|HUSKY)=.'
+RE_HOOKS_PATH='^(--config-env=)?core\.hooksPath'
 RE_API_REST_MERGE='pulls/[^[:space:]/]+/merge([^a-zA-Z_-]|$)'
 RE_API_PUT='(-X|--method)[[:space:]=]*(PUT|put)'
 RE_API_GRAPHQL_MERGE='mergePullRequest|enablePullRequestAutoMerge'
 RE_GH_URL='github\.com[:/]+([^/]+/[^/]+)$'
-RE_WRAPPER='(^|[[:space:]])((ba)?sh[[:space:]]+-c|eval)[[:space:]]+'
+# Read on the words one per line. gh takes -R or --repo, and its value, between pr and merge too.
+RE_PR_MERGE=$'\npr(\n(-R|--repo)(=|\n)?[^\n]*)*\nmerge\n'
+# After a <: a here-string's <<, or a heredoc's < with an optional - and the delimiter word.
+RE_HEREDOC="^(<<|<(-?)[[:blank:]]*(([^[:space:];&|()<>'\"]|'[^']*'|\"[^\"]*\")+))"
 
 block() {
   echo "Blocked: $1" >&2
   exit 2
 }
 
-# Does ONE shell segment push to a protected branch? `bare` has each quoted span replaced by a `_`
-# word, so prose can never qualify a segment as a push; `lit` keeps that content with only the
-# quote delimiters dropped, so a quoted target still shows. Refs are normalized first:
-# `refs/heads/` dropped and the force-prefix `+` made a boundary, else `refs/heads/main` and
-# `+main` read as unprotected.
-segment_targets_protected() {
-  local bare="$1" lit="$2" tail
-  [[ "$bare" =~ $RE_PUSH ]] || return 1
-  tail="${lit#*push}"
-  tail="${tail//refs\/heads\//}"
-  tail="${tail//+/ }"
-  [[ "$tail" =~ $RE_PROT_TOKEN ]]
+# Some files get no check but the commit hooks before CI: a skipped hook lands unchecked code.
+block_hook_skip() {
+  block "skipping the commit hooks. Fix what the hook reports; if a hook itself is broken, tell the user."
 }
 
-# Does ONE shell segment commit or push past the commit hooks? Read on `bare`, so a commit message
-# that only mentions --no-verify never qualifies. `-n` is --no-verify for commit only; for push
-# it is --dry-run.
-segment_skips_hooks() {
-  local bare="$1"
-  [[ "$bare" =~ $RE_HOOKS_PATH ]] && return 0
-  if [[ "$bare" =~ $RE_COMMIT ]]; then
-    [[ "${bare#*commit}" =~ $RE_NO_VERIFY ]] || [[ "${bare#*commit}" =~ $RE_SHORT_N ]] ||
-      [[ "$bare" =~ $RE_HOOK_ENV ]]
+HOOK_ENV_EXPORTED=""
+# A check starts after the first word that names its program: a path, sudo or SKIP=x before it.
+check_command() {
+  local word at=0 sets_hook_env=""
+  while [ $# -gt 0 ]; do
+    word="$1"
+    shift
+    at=$((at + 1))
+    case "${word##*/}" in
+      git) check_git "$@" ;;
+      gh) check_gh "$at" "$@" ;;
+      rm) [[ " $* " =~ $RE_RM_ROOT ]] && block "'rm -rf' targeting filesystem root or home directory." ;;
+      export) [[ " $*" =~ $RE_HOOK_ENV ]] && HOOK_ENV_EXPORTED=1 ;;
+      eval) read_text "${*//$QUOTED_NL/$NL}" none ;;
+      sh | bash | dash | ksh | zsh)
+        # A shell reads the heredocs of the line so far: of its own command, or piped to it.
+        heredocs_to_shell=${#heredocs[@]}
+        while [ $# -gt 1 ] && ! [[ "$1" =~ $RE_SHELL_C ]]; do shift; done
+        [ $# -lt 2 ] || read_text "${2//$QUOTED_NL/$NL}" none
+        ;;
+      *)
+        [[ "$word" =~ $RE_HOOK_ENV ]] && sets_hook_env=1
+        continue
+        ;;
+    esac
+    return 0
+  done
+}
+
+# Block an API merge, and a PR merge into a protected branch or in another form; $1 is gh's place.
+check_gh() {
+  local at="$1" words
+  shift
+  if [ "${1-}" = api ] && { [[ "$*" =~ $RE_API_GRAPHQL_MERGE ]] ||
+    { [[ "$*" =~ $RE_API_REST_MERGE ]] && [[ "$*" =~ $RE_API_PUT ]]; }; }; then
+    block "merging through the GitHub API. Use 'gh pr merge', which checks the PR's base branch."
+  fi
+  printf -v words '\n%s' "$@"
+  [[ "$words$NL" =~ $RE_PR_MERGE ]] && merges_protected "$at" "$@" && block "$MERGE_WHY"
+}
+
+# Does this merge land a PR in a protected branch, or come in another form? MERGE_WHY says why.
+merges_protected() {
+  local pr strategy match="" out base head oid prrepo verdict
+  if [ "$1 $# $2 $3 ${5-}" = "1 5 pr merge --merge" ] && [[ "$4" != -* ]]; then
+    pr="$4" strategy=merge
+  elif [ "$1 $# $2 $3 ${5-} ${6-}" = "1 7 pr merge --squash --match-head-commit" ] && [[ "$4" != -* ]]; then
+    pr="$4" strategy=squash match="$7"
   else
-    [[ "$bare" =~ $RE_PUSH ]] && [[ "${bare#*push}" =~ $RE_NO_VERIFY ]]
+    MERGE_WHY="merging a PR in a form the guard does not read. Merge as 'gh pr merge <pr> --merge' or 'gh pr merge <n> --squash --match-head-commit <sha>', word for word."
+    return 0
   fi
-}
-
-# Does the command switch to another branch of the task its worktree is on? Each branch of a task
-# is named <type>/<issue>-<slug> after the task's issue, and a task that builds a stack has one
-# branch per piece beside its own.
-switches_within_task() {
-  local target dir=. current same_task
-  [[ "$COMMAND" =~ $RE_SWITCH_TO ]] || return 1
-  target="${BASH_REMATCH[4]}"
-  if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
-    dir="${BASH_REMATCH[1]}"
-  elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
-    dir="${BASH_REMATCH[2]}"
+  out="$(cd "$dir" 2>/dev/null && gh pr view "$pr" --json baseRefName,headRefName,headRefOid,url,statusCheckRollup \
+    2>/dev/null | jq -r -L "$HERE" 'include "bash-guard"; merge_lookup' 2>/dev/null)" || out=""
+  read -r base head oid prrepo verdict <<<"$out"
+  if [ -z "$base" ]; then
+    MERGE_WHY="merging a PR whose base branch could not be looked up; it may be develop, staging or main. Leave the merge to the owner."
+    return 0
   fi
-  current="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
-  [[ "$current" =~ $RE_TASK_BRANCH ]] || return 1
-  same_task="^[^/]+/${BASH_REMATCH[1]}-"
-  [[ "$target" =~ $same_task ]]
+  [[ "$base" =~ $RE_PROT_BRANCH ]] || return 1
+  if [ "$head>$base" = "develop>staging" ] || [ "$head>$base" = "staging>main" ]; then
+    [ "$strategy" = merge ] && return 1
+    MERGE_WHY="merging the promotion $head → $base as a squash. A squash gives $base commits $head never had, so the branches drift apart and the next promotion conflicts: merge it with --merge."
+    return 0
+  fi
+  MERGE_WHY="merging a PR into '$base'. Nothing lands on develop, staging or main without the owner: leave the merge to them."
+  [ "$base" != develop ] || [ "$AGENT_MERGES" != true ] || agent_merge_breaks_rule
 }
 
-# The owner/name this guard's own checkout pushes to, lowercased, from its origin URL; empty when
-# there is none.
-own_repo() {
-  local url
-  url="$(git -C "$HERE" remote get-url origin 2>/dev/null)" || return 0
-  url="${url%/}"
-  url="${url%.git}"
-  [[ "$url" =~ $RE_GH_URL ]] || return 0
-  printf '%s\n' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]'
-}
-
-# In a project that answered agent_merges, may the agent merge this PR into develop? It reads the
-# caller's lookup and form. Every condition must hold, else MERGE_WHY names the first that fails.
-agent_may_merge() {
+# Does the agent's merge of this PR into develop break a rule? MERGE_WHY names the first it breaks.
+agent_merge_breaks_rule() {
   local own
-  own="$(own_repo)"
+  own="$(git -C "$HERE" remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  own="${own%/}"
+  if [[ "${own%.git}" =~ $RE_GH_URL ]]; then own="${BASH_REMATCH[1]}"; else own=""; fi
   if [ -z "$own" ] || [ "$prrepo" != "$own" ]; then
     MERGE_WHY="merging a PR of '$prrepo' into develop. This project lets the agent merge only its own repository's PRs${own:+ ($own)}: leave this merge to the owner."
   elif [ "$strategy" != squash ]; then
@@ -127,198 +133,226 @@ agent_may_merge() {
   elif [ "$verdict" != "checks passed" ]; then
     MERGE_WHY="merging into develop while the checks on $oid read '$verdict', not 'checks passed'. Wait with 'gh pr checks <n> --watch', then merge."
   else
-    return 0
+    return 1
   fi
-  return 1
 }
 
-# Does ONE shell segment merge a PR into a protected branch? The guard reads a merge only in the
-# two forms the skills write, word for word, and blocks any other form. Only GitHub knows the
-# base, so the PR is looked up, and a failed lookup blocks. A promotion passes only as a merge
-# commit: a squash gives the target commits the source never had. With agent_merges,
-# agent_may_merge decides a PR into develop.
-segment_merges_protected() {
-  local bare="$1" pr strategy match="" out base head oid prrepo verdict
-  [[ "$bare" =~ $RE_PR_MERGE ]] || return 1
-  if [[ "$bare" =~ $RE_MERGE_COMMIT ]]; then
-    pr="${BASH_REMATCH[1]}" strategy=merge
-  elif [[ "$bare" =~ $RE_MERGE_SQUASH ]]; then
-    pr="${BASH_REMATCH[1]}" strategy=squash match="${BASH_REMATCH[2]}"
-  else
-    MERGE_WHY="merging a PR in a form the guard does not read. Merge as 'gh pr merge <pr> --merge' or 'gh pr merge <n> --squash --match-head-commit <sha>', word for word."
-    return 0
-  fi
-  out="$(cd "$DIR" 2>/dev/null && gh pr view "$pr" --json baseRefName,headRefName,headRefOid,url,statusCheckRollup \
-    2>/dev/null | jq -r -L "$HERE" 'include "bash-guard"; merge_lookup' 2>/dev/null)" || out=""
-  read -r base head oid prrepo verdict <<<"$out"
-  if [ -z "$base" ]; then
-    MERGE_WHY="merging a PR whose base branch could not be looked up; it may be develop, staging or main. Leave the merge to the owner."
-    return 0
-  fi
-  [[ "$base" =~ $RE_PROT_BRANCH ]] || return 1
-  case "$head>$base" in
-    "develop>staging" | "staging>main")
-      [ "$strategy" = merge ] && return 1
-      MERGE_WHY="merging the promotion $head → $base as a squash. A squash gives $base commits $head never had, so the branches drift apart and the next promotion conflicts: merge it with --merge."
-      return 0
+# Check the git subcommand, in the folder git runs in. git reads core.hooksPath whatever its case.
+check_git() {
+  local gitdir="$dir" word
+  shopt -s nocasematch
+  for word; do [[ "$word" =~ $RE_HOOKS_PATH ]] && block_hook_skip; done
+  shopt -u nocasematch
+  while [[ "${1-}" == -* ]]; do
+    [ "$1" = -C ] && case "${2-}" in /*) gitdir="$2" ;; *) gitdir="$gitdir/${2-}" ;; esac
+    case "$1" in -C | -c | --git-dir | --work-tree | --namespace | --config-env | --attr-source) shift ;; esac
+    shift
+  done
+  case "${1-}" in
+    push) check_push "${@:2}" ;;
+    commit) check_commit "${@:2}" ;;
+    switch | checkout) check_switch "$@" ;;
+    reset)
+      [[ " $* " == *" --hard "* && " $* " =~ $RE_PROT_REMOTE_REF ]] &&
+        block "'git reset --hard' against a protected remote ref. Use 'git revert' or run it manually outside Claude."
       ;;
   esac
-  if [ "$base" = develop ] && [ "$AGENT_MERGES" = true ]; then
-    agent_may_merge && return 1
-    return 0
-  fi
-  MERGE_WHY="merging a PR into '$base'. Nothing lands on develop, staging or main without the owner: leave the merge to them."
 }
 
-# Does ONE shell segment merge through the GitHub API? Read on `lit`: the route is usually quoted.
-segment_api_merges() {
-  local bare="$1" lit="$2"
-  [[ "$bare" =~ $RE_GH_API ]] || return 1
-  [[ "$lit" =~ $RE_API_GRAPHQL_MERGE ]] ||
-    { [[ "$lit" =~ $RE_API_REST_MERGE ]] && [[ "$lit" =~ $RE_API_PUT ]]; }
+# Block a push past the hooks, and a push to a protected branch of a remote that holds a branch.
+check_push() {
+  local word repository="" refspecs=0 writes="" branch
+  branch="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  while [ $# -gt 0 ]; do
+    word="$1"
+    shift
+    [[ "$word" =~ $RE_NO_VERIFY ]] && block_hook_skip
+    # A redirection's target, and the number or & of what it redirects, are no words of git's.
+    if [[ "$word" == *[\<\>]* ]]; then
+      [[ "$word" == *[\<\>] ]] && shift
+      word="${word%%[\<\>]*}"
+      [[ "$word" =~ ^[0-9]*\&?$ ]] && continue
+    fi
+    case "$word" in
+      --all | --branches | --mirror) word='*' ;;
+      -o | --push-option | --repo | --receive-pack | --exec | --recurse-submodules) shift ;;
+    esac
+    [[ "$word" == -* ]] && continue
+    [ -z "$repository" ] && [ "$word" != '*' ] && repository="$word" && continue
+    refspecs=$((refspecs + 1))
+    writes_protected "$word" && writes=1
+  done
+  [ "$refspecs" = 0 ] && writes_protected HEAD && writes=1
+  [ -n "$writes" ] && ! remote_is_empty "$repository" && block "$PUSH_WHY"
+  return 0
 }
 
-# Does ONE shell segment hand a blocked command to bash -c, sh -c or eval? `bare` hides the quoted
-# command, so the guard runs itself on `lit` after the wrapper: the text the shell passes on.
-segment_wraps_blocked() {
-  local bare="$1" lit="$2"
-  [[ "$bare" =~ $RE_WRAPPER ]] || return 1
-  jq -n --arg c "${lit#*"${BASH_REMATCH[0]}"}" '{tool_input:{command:$c}}' | bash "$0"
+# Does a push of this refspec, [+][<src>][:<dst>], write a protected branch? PUSH_WHY says how.
+writes_protected() {
+  local dst="${1##*:}"
+  dst="${dst#+}"
+  dst="${dst#refs/heads/}"
+  case "$dst" in
+    "" | *"*"*) PUSH_WHY="pushing every branch, the protected ones (develop/staging/main) among them. Name the branch to push." ;;
+    *[\$\`]*) PUSH_WHY="pushing to '$dst', a branch the guard cannot read. Name the branch, or push the current one as HEAD." ;;
+    HEAD | @) [[ "$branch" =~ $RE_PROT_BRANCH ]] && PUSH_WHY="current branch '$branch' is protected; direct push is disabled. Open a PR instead." ;;
+    *) [[ "$dst" =~ $RE_PROT_BRANCH ]] && PUSH_WHY="direct push to a protected branch (develop/staging/main). Open a PR instead." ;;
+  esac
+}
+
+# Does the remote $1 hold no branch? ls-remote exits 2 only when the remote answers and has none.
+remote_is_empty() {
+  local known
+  known="$(git -C "$gitdir" for-each-ref --count=1 "refs/remotes/$1" 2>/dev/null)" || return 1
+  [ -z "$known" ] || return 1
+  git -C "$gitdir" ls-remote --exit-code "$1" 'refs/heads/*' >/dev/null 2>&1
   [ $? = 2 ]
 }
 
-# Run the segment check named by $1 on every shell segment, via a single left-to-right pass that
-# CARRIES QUOTE STATE. Two invariants any rewrite must preserve:
-#   * quote state is tracked, never paired by regex: a `"` inside single quotes (or `'` inside
-#     double quotes) is literal, and blind pairing shifts every later span — enough for an
-#     UNQUOTED `git push origin main` to read as quoted and skip the check;
-#   * the pass stays linear: a guard killed at the hook timeout cannot emit exit 2, and this file
-#     fails OPEN, so anything superlinear in command length silently disables the check.
-# Segments split only on UNQUOTED separators; `\` escapes the next character.
+# Block a commit past the hooks (-n is --no-verify), and a commit in a main checkout.
+check_commit() {
+  local word dirs newest branch
+  [ -z "$sets_hook_env$HOOK_ENV_EXPORTED" ] || block_hook_skip
+  for word; do [[ "$word" =~ $RE_NO_VERIFY || "$word" =~ $RE_SHORT_N ]] && block_hook_skip; done
+  dirs="$(git -C "$gitdir" rev-parse --path-format=absolute --absolute-git-dir --git-common-dir 2>/dev/null)" || return 0
+  [ "${dirs%%"$NL"*}" = "${dirs#*"$NL"}" ] || return 0
+  # An empty repository takes its first commit in its main checkout: no branch can start a worktree.
+  newest="$(git -C "$gitdir" rev-list -n 1 --all 2>/dev/null)" && [ -z "$newest" ] && return 0
+  branch="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  block "committing in the main checkout (branch '$branch'). Feature work belongs in a linked worktree — start the task with /task:start (.claude/rules/)."
+}
+
+# Block a switch to an existing branch, except to another <type>/<issue>-<slug> of the task's issue.
+check_switch() {
+  local word target="" current
+  [ "$1" = checkout ] && case "${2-}" in -- | .) return 0 ;; esac
+  [[ " ${*:2} " == *" -"[bcBC]" "* ]] && return 0
+  for word in "${@:2}"; do [ -z "$target" ] && [[ "$word" != -* ]] && target="$word"; done
+  current="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  [[ "$current" =~ $RE_TASK_BRANCH ]] && [[ "$target" =~ ^[^/]+/${BASH_REMATCH[1]}- ]] && return 0
+  block "switching to an existing branch is disabled in this worktree workflow. Use 'git switch -c <new>' to branch, or 'git restore' / 'git checkout -- <file>' for files. A task's worktree switches only between the branches of its own issue."
+}
+
+# Read quote by quote: a regex that pairs quotes lets one stray quote hide the commands after it.
 NL=$'\n'
-BS="\\"
-BRK_NONE="[\"'|;&${BS}${BS}${NL}]"
-BRK_DQ="[\"${BS}${BS}]"
-BRK_SQ="[']"
-any_segment() {
-  local check="$1" rest="$COMMAND" state=none bare="" lit="" chunk ch nx
+# A line end inside quotes, apart from the NL that ends each word of a command's text.
+QUOTED_NL=$'\x1d'
+TAB=$'\t'
+BREAK_NONE="[\"'|;&()\`\$#< $TAB\\\\$NL]"
+BREAK_DQ="[\"\`\$\\\\$NL]"
+BREAK_SQ="['$NL]"
+BREAK_ANSI="['\\\\$NL]"
+dir=.
+
+# Read the text $1 as commands of its own, from the state $2.
+read_text() {
+  local rest="$1" heredocs=() heredocs_to_shell=0
+  read_commands "" "$2"
+}
+
+# Read commands off rest until the character $1 closes their nested command, from the state $2.
+read_commands() {
+  local close="$1" state="$2" text="" chunk ch="" before dir="$dir"
   while [ -n "$rest" ]; do
-    # Each BRK_* is a bracket pattern, unquoted so it matches any one of its characters. Tried
+    # SC2295: BREAK_* is a bracket pattern, unquoted so it matches any one of its characters. Tried
     # quoting it, the rule's fix, but then it matches only its own text.
     # shellcheck disable=SC2295
     case "$state" in
-      none) chunk="${rest%%$BRK_NONE*}" ;;
-      dq) chunk="${rest%%$BRK_DQ*}" ;;
-      *) chunk="${rest%%$BRK_SQ*}" ;;
+      none) chunk="${rest%%$BREAK_NONE*}" ;;
+      dq | body) chunk="${rest%%$BREAK_DQ*}" ;;
+      sq) chunk="${rest%%$BREAK_SQ*}" ;;
+      ansi) chunk="${rest%%$BREAK_ANSI*}" ;;
     esac
-    if [ "$chunk" = "$rest" ]; then
-      if [ "$state" = none ]; then bare+="$chunk"; else bare+="_"; fi
-      lit+="$chunk"
-      break
-    fi
+    before="$ch"
     ch="${rest:${#chunk}:1}"
     rest="${rest:${#chunk}+1}"
-    if [ "$state" = none ]; then
-      bare+="$chunk"
-      lit+="$chunk"
-      case "$ch" in
-        '"') state=dq ;;
-        "'") state=sq ;;
-        "$BS")
-          nx="${rest:0:1}"
-          rest="${rest:1}"
-          bare+="$nx"
-          lit+="$nx"
-          ;;
-        *)
-          "$check" "$bare" "$lit" && return 0
-          bare=""
-          lit=""
-          ;;
-      esac
-    else
-      bare+="_"
-      lit+="$chunk"
-      if [ "$state" = dq ] && [ "$ch" = "$BS" ]; then
-        nx="${rest:0:1}"
+    text+="$chunk"
+    case "$state$ch" in
+      # Each word ends in NL as it is read: bash 3.2's ${text//} costs the text's length per match.
+      none" " | none"$TAB") text+="$NL" ;;
+      none"$NL")
+        end_command
+        read_heredocs
+        ;;
+      *"$NL") text+="$QUOTED_NL" ;;
+      none\') state=sq ;;
+      none\") state=dq ;;
+      sq\' | dq\" | ansi\') state=none ;;
+      *\\)
+        [ "${rest:0:1}" = "$NL" ] || text+="${rest:0:1}"
         rest="${rest:1}"
-        lit+="$nx"
-      else
-        state=none
-      fi
-    fi
+        ;;
+      none"$close")
+        end_command
+        return 0
+        ;;
+      none\; | none\| | none\)) end_command ;;
+      none\&)
+        # A & next to < or >, as in 2>&1 or &>file, belongs to a redirection.
+        if [[ "$text" == *[\<\>] || "${rest:0:1}" == ">" ]]; then text+="&"; else end_command; fi
+        ;;
+      none\#)
+        # A # that starts a word starts a comment, up to its line's end.
+        [[ -n "$chunk" || "$before" == [\'\"\\\$\`] ]] && text+="#" && continue
+        chunk="${rest%%"$NL"*}"
+        rest="${rest:${#chunk}}"
+        ;;
+      none\<)
+        text+="<"
+        [[ "$rest" =~ $RE_HEREDOC ]] || continue
+        text+="${BASH_REMATCH[0]}"
+        rest="${rest:${#BASH_REMATCH[0]}}"
+        [ -z "${BASH_REMATCH[3]}" ] || heredocs+=("${BASH_REMATCH[2]:-.}${BASH_REMATCH[3]}")
+        ;;
+      none\() read_commands ")" none ;;
+      *\`)
+        # A $ marks the nested command's output as a word the guard cannot read.
+        text+='$'
+        read_commands "\`" none
+        ;;
+      *\$)
+        text+='$'
+        case "$state${rest:0:1}" in
+          *\() rest="${rest:1}" && read_commands ")" none ;;
+          none\') rest="${rest:1}" && state=ansi ;;
+        esac
+        ;;
+    esac
   done
-  "$check" "$bare" "$lit"
+  end_command
 }
 
-# --- Block rm -rf of / or home, and a hard reset onto a protected remote ref ---
-[[ "$COMMAND" =~ $RE_RMRF ]] && block "'rm -rf' targeting filesystem root or home directory."
-[[ "$COMMAND" =~ $RE_RESET ]] && block "'git reset --hard' against a protected remote ref. Use 'git revert' or run it manually outside Claude."
+# Split the command's text into its words, check them, and start the next command.
+end_command() {
+  local words=()
+  IFS="$NL" read -r -d '' -a words <<<"$text"
+  text=""
+  [ "${words[0]-}" = cd ] && case "${words[1]-}" in /*) dir="${words[1]}" ;; *) dir="$dir/${words[1]-}" ;; esac
+  check_command ${words[@]+"${words[@]}"}
+}
 
-# --- Block a blocked command that bash -c, sh -c or eval runs ---
-any_segment segment_wraps_blocked && exit 2
-
-# --- Block switching to an EXISTING branch ---
-if [[ "$COMMAND" =~ $RE_SWITCH ]] && ! [[ "$COMMAND" =~ $RE_NEWBRANCH ]] && ! [[ "$COMMAND" =~ $RE_FILEISH ]] &&
-  ! switches_within_task; then
-  block "switching to an existing branch is disabled in this worktree workflow. Use 'git switch -c <new>' to branch, or 'git restore' / 'git checkout -- <file>' for files. A task's worktree switches only between the branches of its own issue."
-fi
-
-# --- Block direct push to a protected branch ---
-if [[ "$COMMAND" =~ $RE_PUSH ]]; then
-  any_segment segment_targets_protected && block "direct push to a protected branch (develop/staging/main). Open a PR instead."
-  AFTER="${COMMAND#*push}"
-  if ! [[ "$AFTER" =~ $RE_TWOTOKENS ]]; then
-    DIR="."
-    if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
-      DIR="${BASH_REMATCH[1]}"
-    elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
-      DIR="${BASH_REMATCH[2]}"
+# Take the body of each heredoc on the line, up to its delimiter's line; <<- strips leading tabs.
+read_heredocs() {
+  local heredoc delim lines body taken=0
+  for heredoc in ${heredocs[@]+"${heredocs[@]}"}; do
+    taken=$((taken + 1))
+    delim="${heredoc:1}"
+    delim="${delim//[\'\"\\]/}"
+    lines="$NL$rest$NL"
+    while [ "${heredoc:0:1}" = - ] && [[ "$lines" == *"$NL$TAB"* ]]; do lines="${lines//"$NL$TAB"/$NL}"; done
+    body="${lines%%"$NL$delim$NL"*}"
+    rest="${lines:${#body}+${#delim}+2}"
+    rest="${rest%"$NL"}"
+    # A body is commands to a shell, or when no line ends it; a quoted delimiter makes it data.
+    if [ "$taken" -le "$heredocs_to_shell" ] || [ "$body" = "$lines" ]; then
+      read_text "$body" none
+    elif [ "$delim" = "${heredoc:1}" ]; then
+      read_text "$body" body
     fi
-    BR="$(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-    [[ "$BR" =~ $RE_PROT_BRANCH ]] && block "current branch '$BR' is protected; direct push is disabled. Open a PR instead."
-  fi
-fi
+  done
+  heredocs=()
+  heredocs_to_shell=0
+}
 
-# --- Block merging a PR in another form or into a protected branch, and the API merge routes ---
-if [[ "$COMMAND" =~ $RE_PR_MERGE ]]; then
-  DIR="."
-  [[ "$COMMAND" =~ $RE_DIR_CD ]] && DIR="${BASH_REMATCH[2]}"
-  MERGE_WHY=""
-  any_segment segment_merges_protected && block "$MERGE_WHY"
-fi
-if [[ "$COMMAND" =~ $RE_GH_API ]]; then
-  any_segment segment_api_merges &&
-    block "merging through the GitHub API. Use 'gh pr merge', which checks the PR's base branch."
-fi
-
-# --- Block skipping the commit hooks ---
-# The commit hooks are the only check some files get before CI, so a skipped hook lands unchecked
-# code. An exported SKIP/HUSKY reaches a later segment's commit, hence the whole-command test
-# beside the per-segment one.
-if any_segment segment_skips_hooks ||
-  { [[ "$COMMAND" =~ $RE_COMMIT ]] && [[ "$COMMAND" =~ $RE_HOOK_ENV_EXPORT ]]; }; then
-  block "skipping the commit hooks. Fix what the hook reports; if a hook itself is broken, tell the user."
-fi
-
-# --- Block committing in the PRIMARY working tree (main checkout), on any branch ---
-# Complements worktree-guard.sh: catches changes that reached the main
-# checkout another way (hand-edits, stash pop, merge) OR a feature branch created in the
-# main checkout instead of a worktree. Linked worktrees are unaffected — git-dir equals
-# git-common-dir only in the primary checkout.
-if [[ "$COMMAND" =~ $RE_COMMIT ]]; then
-  DIR="."
-  if [[ "$COMMAND" =~ $RE_DIR_C ]]; then
-    DIR="${BASH_REMATCH[1]}"
-  elif [[ "$COMMAND" =~ $RE_DIR_CD ]]; then
-    DIR="${BASH_REMATCH[2]}"
-  fi
-  GD="$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null || true)"
-  CD="$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-  if [ -n "$GD" ] && [ "$GD" = "$CD" ]; then
-    CB="$(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-    block "committing in the main checkout (branch '$CB'). Feature work belongs in a linked worktree — start the task with /task:start (.claude/rules/)."
-  fi
-fi
-
+read_text "$COMMAND" none
 exit 0

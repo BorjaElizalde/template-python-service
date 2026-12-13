@@ -13,6 +13,8 @@
       "Bash(make:*)",
       "Bash(git:*)",
       "Bash(uv:*)",
+      "Bash(python:*)",
+      "Bash(python3:*)",
       "Bash(npm run:*)",
       "Bash(npm install:*)",
       "Bash(npx:*)",
@@ -40,8 +42,6 @@
       "Read(**/id_ed25519)",
       "Bash(pip:*)",
       "Bash(pip3:*)",
-      "Bash(python:*)",
-      "Bash(python3:*)",
       "Bash(claude -p:*)",
       "Bash(claude --print:*)",
       "AskUserQuestion"
