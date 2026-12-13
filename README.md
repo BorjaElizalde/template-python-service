@@ -71,6 +71,11 @@ those it already runs.
 Once per repository, make the settings on GitHub that `template-agentic`'s README lists in
 [Set up the repository on GitHub](https://github.com/BorjaElizalde/template-agentic#set-up-the-repository-on-github).
 
+By default, the owner merges each task's pull request into `develop`. The `agent_merges` answer
+can let the task's own session merge it instead, once every check on it passes, the `Gate` check
+among them. Set it as `template-agentic`'s README says in
+[Let the agent merge its pull requests](https://github.com/BorjaElizalde/template-agentic#let-the-agent-merge-its-pull-requests).
+
 ### Move a project from two answers files to one
 
 Pick a release of this template, then:
