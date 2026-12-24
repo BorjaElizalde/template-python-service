@@ -33,6 +33,7 @@ LINT_AND_GATE = (
     "gate: lint-check typecheck security test\n\t@echo ok\n"
 )
 DUPLICATION = "duplication:\n\tuv run jscpd .\n"
+NESTED_FUNCTIONS = "\tuv run python .claude/nested_functions.py app/core.py\n"
 PYTHON_MK = "python.mk"
 BANDIT = "\tuv run bandit -r . -x ./.venv -ll -ii"
 GATE = "gate: lint-check typecheck security duplication test"
@@ -551,6 +552,13 @@ def test_a_target_added_to_the_makefile(want: str, target: str) -> None:
             LINT_AND_GATE,
         ),
         ("jscpd line removed", STOP, "\tuv run jscpd .\n", "", DUPLICATION),
+        (
+            "nested functions line removed",
+            STOP,
+            NESTED_FUNCTIONS,
+            "",
+            f"lint-check:\n{NESTED_FUNCTIONS}",
+        ),
         (
             "jscpd line kept, scan widened",
             SILENT,

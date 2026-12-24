@@ -5,7 +5,7 @@ from collections.abc import Iterable, Iterator
 from practice import CHECKERS, Edit, Finding, Loosening, reason_form, reason_steps, short
 from source import comments_above, text_comments
 
-CHECKER = re.compile("|".join(CHECKERS))
+CHECKER = re.compile("|".join((*CHECKERS, "nested_functions")))
 HOOK_FILTER = re.compile(r"\s*(exclude|files):", re.IGNORECASE)
 HOOK_SKIP = re.compile(
     r"stages:.*manual|--exit-zero|--skip|--ignore|[\s\[\"]-s[\s\",\]]", re.IGNORECASE
