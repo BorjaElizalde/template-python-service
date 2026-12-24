@@ -151,11 +151,6 @@ def test_a_hash_inside_a_toml_yaml_or_makefile_value_is_silent(
             "x = 1",
             "# The provider pads amounts.\nx = 1",
         ),
-        (
-            "docstring reminder asks it too",
-            "def f():",
-            'def f():\n    """Callers must hold the user lock."""',
-        ),
     ),
 )
 def test_the_reminder_asks_whether_it_holds_in_a_year(old: str, new: str) -> None:

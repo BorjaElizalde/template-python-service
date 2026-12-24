@@ -121,9 +121,9 @@ def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
 
 
-# Needs uv, git and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in the environment.
 @pytest.mark.usefixtures("git_identity")
 def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
+    # Needs uv, git and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in the env.
     agentic = agentic_template(tmp_path)
     versions = this_repository(tmp_path, agentic)
     build(tmp_path, versions, "v1")

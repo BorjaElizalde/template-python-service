@@ -29,11 +29,11 @@ WHERE_THE_REASON_GOES = (
 )
 
 
-# Each form puts the reason where its tool still reads the directive; review judges the reason.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     unreasoned = sorted([*comment_skips(edit, file), *code_skips(edit, file)])
     if not unreasoned:
         return
+    # Each form puts the reason where its tool still reads the directive; review judges the reason.
     skips = "\n".join(
         f"- `{short(edit.new[at])}`\n  Write it in this form: {form}" for at, form in unreasoned
     )

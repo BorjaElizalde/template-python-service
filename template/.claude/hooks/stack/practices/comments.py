@@ -2,7 +2,7 @@
 import re
 from collections.abc import Iterator
 
-from practice import DURABILITY, Edit, Finding, and_more, short
+from practice import Edit, Finding, and_more, short
 from source import PythonFile, line_comment, plain_comment
 
 # Version-bound only where the word alone has ordinary uses ("since the lock is held").
@@ -14,6 +14,11 @@ HISTORY = re.compile(
         r"|\b(dropped|removed|added|deprecated|renamed)\s+in\s+v?\d+\.\d+"
     ),
     re.IGNORECASE,
+)
+DURABILITY = (
+    "Will it still be true, and still make sense, in a year, to a reader who never saw today's"
+    " change? Say what holds, not what changed: no versions it moved from, no past bugs, no"
+    ' "now", "no longer", "since" or "used to".'
 )
 
 

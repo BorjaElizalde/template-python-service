@@ -18,7 +18,6 @@ class AddedLine(TypedDict):
     at: int
 
 
-# The edit as the agentic guard hands it over.
 class GuardEdit(TypedDict):
     rel: str
     old: list[str]

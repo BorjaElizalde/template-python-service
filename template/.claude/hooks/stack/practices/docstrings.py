@@ -3,22 +3,23 @@ import ast
 import re
 from collections.abc import Iterator
 
-from practice import DURABILITY, Edit, Finding, Stack, and_more, short
-from source import PythonFile
+from practice import Edit, Finding, Stack, and_more, reason_form, short
+from source import PythonFile, comment_block_above, comments_above, plain_comment
 
 # The files whose docstrings a reader outside the code reads, by part, with that reader.
 OUTSIDE_READERS = {
     "api": [
-        (r"api/v1/(routers/.+|responses|core/schemas)|types", "API docs and SDK hover text"),
+        (r"api/v1/(routers/.+|responses|types|core/schemas)|types", "API docs and SDK hover text"),
         (r"api/mcp/(tools/.+|responses)", "the MCP client"),
     ],
-    "batch": [(r"batch/main", "--help")],
 }
-BARE_QUOTE = re.compile(r"\s*[ur]?(\"\"\"|''')\\?\s*$", re.IGNORECASE)
+# The decorator of a click or typer command, such as `click.command()` or `cli.group("jobs")`.
+COMMAND = re.compile(r"([\w.]+\.)?(command|group)\b")
 ARGS_SECTION = re.compile(
     r"\s*(args|arguments|parameters|params)\s*:?\s*$|\s*:(param|type)\b", re.IGNORECASE
 )
-BODIES = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+Definition = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+Documentable = ast.Module | Definition
 MCP_ARGS = (
     " On an MCP tool, the Args: section becomes the parameter descriptions in the tool's"
     " schema. Put it last: fastmcp keeps only the text before it as the tool's description."
@@ -26,31 +27,24 @@ MCP_ARGS = (
 
 
 def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
-    added_docstrings = [
-        (docstring, module)
-        for docstring, module in docstrings(file.tree)
-        if edit_adds(edit, docstring)
+    nodes = [node for node in ast.walk(file.tree) if isinstance(node, Documentable)]
+    if migration(edit.rel, stack):
+        nodes.remove(file.tree)
+    readers = {node: outside_reader(node, edit.rel, stack) for node in nodes}
+    stopped = [
+        node
+        for node, reader in readers.items()
+        if reader is None and (adds_docstring(edit, node) or adds_comment_above(edit, file, node))
     ]
-    module_lines = [
-        first_line(edit, docstring)
-        for docstring, module in added_docstrings
-        if module and not migration(edit.rel, stack)
-    ]
-    if module_lines:
-        yield module_stop(module_lines, stack)
+    if stopped:
+        yield internal_stop([first_line(edit, node) for node in stopped])
         return
-    others = [docstring for docstring, module in added_docstrings if not module]
-    if not others:
+    documented = [node for node in nodes if adds_docstring(edit, node)]
+    if not documented:
         return
-    lines = [first_line(edit, docstring) for docstring in others]
-    reader = outside_reader(edit.rel, stack)
-    if reader is None:
-        yield internal_remind(lines)
-        return
-    with_args = mcp_tool(edit.rel, stack) and any(
-        args_section(edit, docstring) for docstring in others
-    )
-    yield outside_remind(reader, lines, stack, with_args=with_args)
+    with_args = mcp_tool(edit.rel, stack) and any(args_section(node) for node in documented)
+    lines = [first_line(edit, node) for node in documented]
+    yield outside_remind(readers[documented[0]], lines, stack, with_args=with_args)
 
 
 def migration(rel: str, stack: Stack) -> bool:
@@ -66,36 +60,18 @@ def mcp_tool(rel: str, stack: Stack) -> bool:
     )
 
 
-def args_section(edit: Edit, docstring: ast.stmt) -> bool:
-    return any(
-        ARGS_SECTION.match(line) for line in edit.new[docstring.lineno - 1 : docstring.end_lineno]
-    )
+def outside_reader(node: Documentable, rel: str, stack: Stack) -> str | None:
+    if isinstance(node, ast.Module):
+        return None
+    if any(COMMAND.match(ast.unparse(decorator)) for decorator in node.decorator_list):
+        return "--help"
+    # Every endpoint and MCP tool has a decorator, so a plain function beside them is a helper.
+    if isinstance(node, ast.ClassDef) or node.decorator_list:
+        return reader_of_file(rel, stack)
+    return None
 
 
-def docstrings(tree: ast.Module) -> list[tuple[ast.stmt, bool]]:
-    found = [
-        (node.body[0], isinstance(node, ast.Module))
-        for node in ast.walk(tree)
-        if isinstance(node, BODIES) and ast.get_docstring(node, clean=False) is not None
-    ]
-    return sorted(found, key=lambda docstring: docstring[0].lineno)
-
-
-def edit_adds(edit: Edit, docstring: ast.stmt) -> bool:
-    # A bare opening quote is often already in the file, so its first line of text counts as well.
-    return bool(edit.added_at & {docstring.lineno - 1, text_start(edit, docstring)})
-
-
-def text_start(edit: Edit, docstring: ast.stmt) -> int:
-    opening = docstring.lineno - 1
-    return opening + 1 if BARE_QUOTE.match(edit.new[opening]) else opening
-
-
-def first_line(edit: Edit, docstring: ast.stmt) -> str:
-    return edit.new[text_start(edit, docstring)]
-
-
-def outside_reader(rel: str, stack: Stack) -> str | None:
+def reader_of_file(rel: str, stack: Stack) -> str | None:
     for part, surfaces in OUTSIDE_READERS.items():
         for files, reader in surfaces:
             if part in stack.parts and re.fullmatch(rf"{stack.package}/({files})\.py", rel):
@@ -103,46 +79,67 @@ def outside_reader(rel: str, stack: Stack) -> str | None:
     return None
 
 
-def module_stop(lines: list[str], stack: Stack) -> Finding:
-    bullets = "\n".join(f"- `{short(line)}`" for line in lines)
-    migration = (
-        ", except a migration's, which Alembic shows as the revision message"
-        if "database" in stack.parts
-        else ""
+def adds_docstring(edit: Edit, node: Documentable) -> bool:
+    if ast.get_docstring(node, clean=False) is None:
+        return False
+    docstring = node.body[0]
+    lines = range(docstring.lineno - 1, docstring.end_lineno or docstring.lineno)
+    return not edit.added_at.isdisjoint(lines)
+
+
+def adds_comment_above(edit: Edit, file: PythonFile, node: Documentable) -> bool:
+    if isinstance(node, ast.Module):
+        return False
+    top = min(part.lineno for part in (node, *node.decorator_list)) - 1
+    block = comment_block_above(edit.new, top, file.comments)
+    return (
+        any(at in edit.added_at and plain_comment(file.comments[at]) for at in block)
+        and not reason_form(comments_above(edit.new, top, file.comments))
+        and not opens_a_body(node, file.tree)
     )
+
+
+def opens_a_body(definition: Definition, tree: ast.Module) -> bool:
+    # A comment above the first method opens the class's body, where the class's own contract goes.
+    return any(
+        isinstance(node, Definition) and node.body[0] is definition for node in ast.walk(tree)
+    )
+
+
+def args_section(node: Documentable) -> bool:
+    docstring = ast.get_docstring(node) or ""
+    return any(ARGS_SECTION.match(line) for line in docstring.splitlines())
+
+
+def first_line(edit: Edit, node: Documentable) -> str:
+    start = node.body[0] if isinstance(node, ast.Module) else node
+    return edit.new[start.lineno - 1]
+
+
+def internal_stop(lines: list[str]) -> Finding:
+    bullets = "\n".join(f"- `{short(line)}`" for line in lines)
     text = (
         "Stopped by the practices hook, docstring rule (Docstrings in .claude/rules/). This edit"
-        f" adds a module docstring:\n{bullets}\nModules don't get docstrings in this"
-        f" codebase{migration}. Remove it. If it held something the code can't show, keep only"
-        " that, in the docstring of the function or class it is about or as a one-line comment"
-        " where it applies."
+        " adds or changes a docstring that no reader outside the code sees, or a comment directly"
+        f" above a definition, which is a docstring in all but name:\n{bullets}\nInternal code has"
+        " neither, except a skipped check and its reason above a definition. Remove the whole text,"
+        " an old docstring too. Where the names, the types and the structure don't say it, change"
+        " them. Keep only what the code can't show, such as a contract callers must respect, as a"
+        " one-line comment in the body, beside the line it is about. A body left empty gets `pass`,"
+        " or `...` in a Protocol or abstract stub."
     )
     return Finding("stop", text)
 
 
-def outside_remind(reader: str, lines: list[str], stack: Stack, *, with_args: bool) -> Finding:
+def outside_remind(
+    reader: str | None, lines: list[str], stack: Stack, *, with_args: bool
+) -> Finding:
     error_codes = " by their ``ERR_...`` code" if "api" in stack.parts else ""
     text = (
         "Practices hook, docstring rule (Docstrings in .claude/rules/). This docstring is read"
         f" outside the code ({reader}): `{short(lines[0])}`{and_more(lines)}. Write for that reader"
         " in one to three sentences: what it does for them, what to send, what comes back, and"
         f" which errors come back{error_codes}. No internals (tables, sessions, transactions,"
-        " internal steps, other modules, history). A helper in this file has no outside reader, so"
-        " the bar for internal code applies to it instead: one or two sentences on why it exists"
-        " or how a caller must use it, and only if a clearer name or simpler code can't say it."
+        " internal steps, other modules, history)."
     )
     return Finding("remind", text + (MCP_ARGS if with_args else ""))
-
-
-def internal_remind(lines: list[str]) -> Finding:
-    text = (
-        "Practices hook, docstring rule (Docstrings in .claude/rules/). This edit adds a docstring:"
-        f" `{short(lines[0])}`{and_more(lines)}. This codebase prefers code that explains itself."
-        " Before keeping it, ask: could a clearer name, a smaller function or a simpler structure"
-        " say this instead, without hurting performance or the design? If so, change the code and"
-        f" drop the docstring. {DURABILITY} Keep it only if it says why this exists or how a caller"
-        " must use it, something a reader can't work out from the code and its name: a contract to"
-        " respect, a required order of calls, a side effect to expect. One or two sentences; no"
-        " parameters, return values or exceptions; nothing the code already shows; no history."
-    )
-    return Finding("remind", text)

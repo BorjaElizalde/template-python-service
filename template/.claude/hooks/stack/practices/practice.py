@@ -26,9 +26,9 @@ class Finding:
     text: str
 
 
-# A config entry that may switch a check off, which needs a reason.
 @dataclass(frozen=True)
 class Loosening:
+    # A config entry that may switch a check off, which needs a reason.
     text: str
     # The lines the edit adds to the entry, on or above one of which its reason goes.
     added_lines: tuple[int, ...]
@@ -46,12 +46,6 @@ def short(line: str) -> str:
 def and_more(items: list[str]) -> str:
     return f" (and {len(items) - 1} more)" if len(items) > 1 else ""
 
-
-DURABILITY = (
-    "Will it still be true, and still make sense, in a year, to a reader who never saw today's"
-    " change? Say what holds, not what changed: no versions it moved from, no past bugs, no"
-    ' "now", "no longer", "since" or "used to".'
-)
 
 # The tools that check the code, whose docs a stop sends the agent to first.
 CHECKERS = ("ruff", "basedpyright", "bandit", "pytest", "jscpd")

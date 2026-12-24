@@ -6,7 +6,6 @@ from practice import Edit, Finding, short
 from source import PythonFile, added_code
 
 
-# Whether an except's reason holds is the reader's call, so a new one gets a reminder.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     if edit.rel.startswith("tests/"):
         return
@@ -24,6 +23,7 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
         " stopping the rest, a fallback that is the intended behaviour). If no such sentence holds,"
         " remove the except and let the error propagate."
     )
+    # Whether an except's reason holds is the reader's call, so a new one gets a reminder.
     yield Finding("remind", text)
 
 

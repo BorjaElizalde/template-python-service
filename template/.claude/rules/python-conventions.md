@@ -34,16 +34,15 @@ paths:
   write them for that reader, in one to three sentences: what it does for them, what to send, what
   comes back, and which errors come back. No internals (tables, sessions, transactions, internal
   steps, other modules, history)
-- Functions, methods, classes and tests may have a docstring, at a very high bar: one or two
-  sentences on why it exists or how a caller must use it (a contract to respect, a required order
-  of calls, a side effect to expect), and only when a reader can't tell that from the code and the
-  name. Nothing the code or the name already says. A contract callers must respect goes in the
-  function's or class's docstring
+- Internal code has no docstring: no module, class, function, method or test. It has no comment
+  directly above a `def`, a `class` or its decorators either, except a skipped check and its
+  reason: such a comment is a docstring in all but name
+- What the code can't show, such as a contract callers must respect, goes in a one-line comment in
+  the body, beside the line it is about
+- Remove an old internal docstring when an edit changes it or moves it to another file, and leave
+  the others. A body left empty gets `pass`, or `...` in a Protocol or abstract stub
 - No docstring lists parameters, return values or exceptions (`Args:`, `Returns:`, `Raises:`,
   `:param`): the signature and its types already say that
-- No module docstrings
-- A docstring that fails its bar keeps only what passes it, as a docstring or a one-line comment
-  where it applies. A body left empty gets `pass`, or `...` in a Protocol or abstract stub
 
 ## Duplicated Code
 - Fix each copy jscpd lists in this order: first delete the copy that should not exist; else call
