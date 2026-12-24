@@ -58,8 +58,9 @@ paths:
   point
 - Before adding a shared symbol, check its established owner, and extend the owner instead of
   creating a parallel definition
-- Never write a `def` inside another function, except a test's fake that records into the test's
-  own variables, such as a stand-in passed to `monkeypatch`
+- Never write a `def` inside another function, in the package or in tests: define it at module
+  level and pass it the values it needs. Where it is handed to other code to call, such as a
+  test's fake that records into a list, bind those values with `functools.partial`
 
 ## Module Imports
 - Importing a module must not execute work: modules define and export, nothing runs

@@ -42,6 +42,11 @@ UNTYPED = "def f(x):\n    return x\n"
 TYPED = "def g(x: int) -> int:\n    return x\n"
 CAST = "from typing import cast\n\n\ndef k(x: int) -> int:\n    return cast(int, x)\n"
 EXPLICIT_ANY = "from typing import Any\n\n\ndef echo(x: Any) -> Any:\n    return x\n"
+NESTED = "def f() -> None:\n    def g() -> None: ...\n\n    g()\n"
+NESTED_METHOD = (
+    "def f() -> object:\n    class Fake:\n        def send(self) -> None: ...\n\n"
+    "    return Fake()\n"
+)
 TYPE_ALIAS = "from typing import TypeAlias\n\nNumber: TypeAlias = int\n"
 INSECURE = (
     "import hashlib\n\n\n"
@@ -451,13 +456,16 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
         suite = ("pytest", "-q", "-p", "no:cacheprovider", ROOT / "tests/practices")
         assert passes(*in_project, *suite, env=no_bytecode)
     settings = ("--config", project / "pyproject.toml")
-    python_files = (*practices, ROOT / "tests/test_render.py")
+    nested_functions = project / ".claude/nested_functions.py"
+    python_files = (*practices, nested_functions, ROOT / "tests/test_render.py")
     with subtests.test("this repository's Python passes ruff's rules with a project's settings"):
         assert passes(*in_project, "ruff", "check", *settings, *python_files)
     with subtests.test("this repository's Python passes ruff's format with a project's settings"):
         assert passes(*in_project, "ruff", "format", "--check", *settings, *python_files)
     with subtests.test("this repository's Python passes basedpyright with a project's settings"):
         assert passes(*in_project, "basedpyright", "-p", pyright_settings, *python_files)
+    with subtests.test("this repository's tests define no function inside another"):
+        assert passes(*in_project, "python", nested_functions, *(ROOT / "tests").rglob("*.py"))
 
 
 def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -534,6 +542,9 @@ def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> Non
     # ruff takes any banned-api key, so only a banned call shows that the key is right.
     with subtests.test("lint-check applies the base's ban on typing.cast"):
         assert not make_with(project, "lint-check", written(app / "cast.py", CAST))
+    with subtests.test("lint-check fails a function defined inside another, in tests too"):
+        for nested in (NESTED, NESTED_METHOD):
+            assert not make_with(project, "lint-check", written(project / "tests/fake.py", nested))
     # A tool that honoured either list would skip the file, and the check would pass.
     with subtests.test("lint-check checks a committed file that .gitignore and .ignore list"):
         gitignored = written(app / ".gitignore", "untyped.py\n")

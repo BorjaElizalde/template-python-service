@@ -35,9 +35,10 @@ lint: ## Fix what ruff can fix, and format every file.
 	uv run ruff check --fix --force-exclude $(PYTHON_FILES)
 	uv run ruff format --force-exclude $(PYTHON_FILES)
 
-lint-check: ## Check ruff's rules and the format, and change no file.
+lint-check: ## Check ruff's rules, the format and nested functions, and change no file.
 	uv run ruff check --force-exclude $(PYTHON_FILES)
 	uv run ruff format --check --force-exclude $(PYTHON_FILES)
+	uv run python .claude/nested_functions.py $(filter-out %.ipynb,$(PYTHON_FILES))
 
 typecheck: ## Check the types with basedpyright.
 	uv run basedpyright
