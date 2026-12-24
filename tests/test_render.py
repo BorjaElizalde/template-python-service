@@ -540,6 +540,10 @@ def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> Non
         ignored = written(project / ".ignore", "app/untyped.py\n")
         committed = staged(project, "app/untyped.py", UNTYPED)
         assert not make_with(project, "lint-check", gitignored, ignored, committed)
+    # ruff excludes dist/ by default.
+    with subtests.test("lint-check skips a committed file that ruff's settings exclude"):
+        (project / "dist").mkdir()
+        assert make_with(project, "lint-check", staged(project, "dist/untyped.py", UNTYPED))
     # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
     with subtests.test("make lint-check checks ruff's rules for the project's Python version"):
         assert not make_with(project, "lint-check", written(app / "alias.py", TYPE_ALIAS))
