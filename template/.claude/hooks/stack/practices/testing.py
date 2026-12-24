@@ -7,8 +7,8 @@ from practice import Edit, Finding, Stack
 from source import PythonFile
 
 DATABASE_CHECK = (
-    ": a write reads the changed rows through `db_session`, a refused write shows nothing"
-    " changed, a read checks the response against the mock data"
+    ": a write reads the changed rows through `db_session`, a read checks the response against the"
+    " mock data"
 )
 
 
