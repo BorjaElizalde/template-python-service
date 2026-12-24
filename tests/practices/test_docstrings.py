@@ -210,19 +210,19 @@ def test_moved_text_stops_only_when_it_becomes_a_docstring(want: str, old: str, 
 
 
 @pytest.mark.parametrize(
-    ("rel", "header"),
+    ("rel", "above", "below"),
     cases(
-        ("above a function", APP, "def f():"),
-        ("above a class", APP, "class Plan:"),
-        ("above a decorator", APP, "@cache\ndef f():"),
-        ("above a helper beside the endpoints", ROUTER, "def _offer(load: Load) -> Offer:"),
-        ("above a test", IN_TESTS, "def test_x():"),
+        ("above a function", APP, "", "def f():"),
+        ("above a class", APP, "", "class Plan:"),
+        ("above a decorator", APP, "", "@cache\ndef f():"),
+        ("between a decorator and its function", APP, "@cache\n", "def f():"),
+        ("above a helper beside the endpoints", ROUTER, "", "def _offer(load: Load) -> Offer:"),
+        ("above a test", IN_TESTS, "", "def test_x():"),
     ),
 )
-def test_a_comment_above_an_internal_definition_stops(rel: str, header: str) -> None:
-    file = f"{header}\n    pass"
-    commented = f"# Callers must hold the user lock.\n{header}"
-    assert answer(edit_call(rel, header, commented, file)) == STOP
+def test_a_comment_above_an_internal_definition_stops(rel: str, above: str, below: str) -> None:
+    commented = f"# Callers must hold the user lock.\n{below}"
+    assert answer(edit_call(rel, below, commented, f"{above}{below}\n    pass")) == STOP
 
 
 @pytest.mark.parametrize(

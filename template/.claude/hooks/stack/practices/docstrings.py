@@ -90,13 +90,15 @@ def adds_docstring(edit: Edit, node: Documentable) -> bool:
 def adds_comment_above(edit: Edit, file: PythonFile, node: Documentable) -> bool:
     if isinstance(node, ast.Module):
         return False
-    top = min(part.lineno for part in (node, *node.decorator_list)) - 1
-    block = comment_block_above(edit.new, top, file.comments)
-    return (
-        any(at in edit.added_at and plain_comment(file.comments[at]) for at in block)
-        and not reason_form(comments_above(edit.new, top, file.comments))
-        and not opens_a_body(node, file.tree)
-    )
+    parts = (node, *node.decorator_list)
+    commented = any(adds_prose_above(edit, file, part.lineno - 1) for part in parts)
+    return commented and not opens_a_body(node, file.tree)
+
+
+def adds_prose_above(edit: Edit, file: PythonFile, at: int) -> bool:
+    block = comment_block_above(edit.new, at, file.comments)
+    added = any(line in edit.added_at and plain_comment(file.comments[line]) for line in block)
+    return added and not reason_form(comments_above(edit.new, at, file.comments))
 
 
 def opens_a_body(definition: Definition, tree: ast.Module) -> bool:
