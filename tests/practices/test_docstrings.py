@@ -145,6 +145,18 @@ def test_a_change_to_an_old_internal_docstring_stops(old: str, new: str) -> None
             '    """Work with the queue."""',
         ),
         (
+            "Typer app's callback",
+            "tools/case.py",
+            "@app.callback()\ndef main():",
+            '    """Manage the local app."""',
+        ),
+        (
+            "enum on the wire in a shared package",
+            "commons/types.py",
+            "class Currency(StrEnum):",
+            '    """The currency of an amount."""',
+        ),
+        (
             "Returns: on an MCP tool",
             TOOL,
             LIST_ITEMS,
@@ -216,13 +228,32 @@ def test_moved_text_stops_only_when_it_becomes_a_docstring(want: str, old: str, 
         ("above a class", APP, "", "class Plan:"),
         ("above a decorator", APP, "", "@cache\ndef f():"),
         ("between a decorator and its function", APP, "@cache\n", "def f():"),
+        (
+            "below the decorator of a class's first method",
+            APP,
+            "class Plan:\n    @property\n",
+            "    def f(self):",
+        ),
         ("above a helper beside the endpoints", ROUTER, "", "def _offer(load: Load) -> Offer:"),
         ("above a test", IN_TESTS, "", "def test_x():"),
     ),
 )
 def test_a_comment_above_an_internal_definition_stops(rel: str, above: str, below: str) -> None:
     commented = f"# Callers must hold the user lock.\n{below}"
-    assert answer(edit_call(rel, below, commented, f"{above}{below}\n    pass")) == STOP
+    assert answer(edit_call(rel, below, commented, f"{above}{below}\n        pass")) == STOP
+
+
+@pytest.mark.parametrize(
+    "comment",
+    cases(
+        ("a backtick", "# `rows` must be sorted by time."),
+        ("two backticks", "# ``rows`` must be sorted by time."),
+        ("a quote", '# "rows" must be sorted by time.'),
+        ("a bracket", "# (Callers hold the user lock.)"),
+    ),
+)
+def test_a_comment_above_that_starts_with_a_mark_stops(comment: str) -> None:
+    assert answer(edit_call(APP, "def f():", f"{comment}\ndef f():", "def f():\n    pass")) == STOP
 
 
 @pytest.mark.parametrize(

@@ -70,9 +70,8 @@ def comment_block_above(lines: list[str], at: int, comments: dict[int, str]) -> 
 
 
 def plain_comment(comment: str) -> bool:
-    return re.match(r"#\s*[a-z0-9]", comment, re.IGNORECASE) is not None and not DIRECTIVE.match(
-        comment
-    )
+    prose = re.match(r"#\s*[`'\"(\[]*[a-z0-9]", comment, re.IGNORECASE)
+    return prose is not None and not DIRECTIVE.match(comment)
 
 
 def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:

@@ -6,15 +6,18 @@ from collections.abc import Iterator
 from practice import Edit, Finding, Stack, and_more, reason_form, short
 from source import PythonFile, comment_block_above, comments_above, plain_comment
 
-# The files whose docstrings a reader outside the code reads, by part, with that reader.
-OUTSIDE_READERS = {
-    "api": [
-        (r"api/v1/(routers/.+|responses|types|core/schemas)|types", "API docs and SDK hover text"),
-        (r"api/mcp/(tools/.+|responses)", "the MCP client"),
-    ],
-}
-# The decorator of a click or typer command, such as `click.command()` or `cli.group("jobs")`.
-COMMAND = re.compile(r"([\w.]+\.)?(command|group)\b")
+# The API's files whose docstrings a reader outside the code reads, with that reader. Its models can
+# take their enums from the types.py of any top-level package.
+API_READERS = [
+    (
+        r"{package}/api/v1/(routers/.+|responses|types|core/schemas)|[^/]+/types",
+        "API docs and SDK hover text",
+    ),
+    (r"{package}/api/mcp/(tools/.+|responses)", "the MCP client"),
+]
+# The decorator of a click or typer command, such as `click.command()` or `cli.group("jobs")`, or
+# of a typer app's callback.
+COMMAND = re.compile(r"([\w.]+\.)?(command|group|callback)\b")
 ARGS_SECTION = re.compile(
     r"\s*(args|arguments|parameters|params)\s*:?\s*$|\s*:(param|type)\b", re.IGNORECASE
 )
@@ -65,17 +68,18 @@ def outside_reader(node: Documentable, rel: str, stack: Stack) -> str | None:
         return None
     if any(COMMAND.match(ast.unparse(decorator)) for decorator in node.decorator_list):
         return "--help"
-    # Every endpoint and MCP tool has a decorator, so a plain function beside them is a helper.
+    # An endpoint or an MCP tool is known by its decorator: a plain function there is a helper.
     if isinstance(node, ast.ClassDef) or node.decorator_list:
-        return reader_of_file(rel, stack)
+        return api_reader(rel, stack)
     return None
 
 
-def reader_of_file(rel: str, stack: Stack) -> str | None:
-    for part, surfaces in OUTSIDE_READERS.items():
-        for files, reader in surfaces:
-            if part in stack.parts and re.fullmatch(rf"{stack.package}/({files})\.py", rel):
-                return reader
+def api_reader(rel: str, stack: Stack) -> str | None:
+    if "api" not in stack.parts:
+        return None
+    for files, reader in API_READERS:
+        if re.fullmatch(rf"({files.format(package=stack.package)})\.py", rel):
+            return reader
     return None
 
 
@@ -90,12 +94,14 @@ def adds_docstring(edit: Edit, node: Documentable) -> bool:
 def adds_comment_above(edit: Edit, file: PythonFile, node: Documentable) -> bool:
     if isinstance(node, ast.Module):
         return False
-    parts = (node, *node.decorator_list)
-    commented = any(adds_prose_above(edit, file, part.lineno - 1) for part in parts)
-    return commented and not opens_a_body(node, file.tree)
+    top, *below = (*node.decorator_list, node)
+    if adds_prose_above(edit, file, top) and not opens_a_body(node, file.tree):
+        return True
+    return any(adds_prose_above(edit, file, part) for part in below)
 
 
-def adds_prose_above(edit: Edit, file: PythonFile, at: int) -> bool:
+def adds_prose_above(edit: Edit, file: PythonFile, part: ast.expr | Definition) -> bool:
+    at = part.lineno - 1
     block = comment_block_above(edit.new, at, file.comments)
     added = any(line in edit.added_at and plain_comment(file.comments[line]) for line in block)
     return added and not reason_form(comments_above(edit.new, at, file.comments))
