@@ -320,9 +320,13 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         assert [
             rule for rule in PYTHON_RULES if front_matter_paths(rules / rule) != ["**/*.py"]
         ] == []
-    with subtests.test("the configuration rule loads for each file of the deployment surface"):
+    with subtests.test("the configuration rule loads for config code and the deployment surface"):
         globs = front_matter_paths(project / ".claude/rules/configuration.md")
-        deployment_surface = [
+        governed_files = [
+            "app/config.py",
+            "app/utils/config.py",
+            "shared/config.py",
+            "shared/utils/config.py",
             "Dockerfile",
             "deploy/compose.yaml",
             "Makefile",
@@ -330,7 +334,7 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         ]
         assert [
             file
-            for file in deployment_surface
+            for file in governed_files
             if not any(Path(file).full_match(glob) for glob in globs)
         ] == []
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
