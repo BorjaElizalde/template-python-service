@@ -49,8 +49,8 @@ INSECURE = (
 )
 NOTEBOOK = (
     '{"cells": [{"cell_type": "code", "execution_count": null, "metadata": {}, "outputs": [],\n'
-    '  "source": ["import os\\n", "x: int = None\\n"]}], "metadata": {}, "nbformat": 4,'
-    ' "nbformat_minor": 5}\n'
+    '  "source": ["import os\\n", "x: int = None\\n", "/tmp/x"]}], "metadata": {},'
+    ' "nbformat": 4, "nbformat_minor": 5}\n'
 )
 REVISION = '''"""add a price
 
@@ -544,10 +544,10 @@ def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> Non
         ignored = written(project / ".ignore", "app/untyped.py\n")
         committed = staged(project, "app/untyped.py", UNTYPED)
         assert not make_with(project, "lint-check", gitignored, ignored, committed)
-    with subtests.test("lint-check skips a file that .gitignore lists and git holds no copy of"):
-        ignored = written(app / ".gitignore", "untyped.py\n")
-        untracked = written(app / "untyped.py", UNTYPED)
-        assert make_with(project, "lint-check", ignored, untracked)
+    # ruff excludes dist/ by default.
+    with subtests.test("lint-check skips a committed file that ruff's settings exclude"):
+        (project / "dist").mkdir()
+        assert make_with(project, "lint-check", staged(project, "dist/untyped.py", UNTYPED))
     # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
     with subtests.test("make lint-check checks ruff's rules for the project's Python version"):
         assert not make_with(project, "lint-check", written(app / "alias.py", TYPE_ALIAS))
@@ -565,7 +565,18 @@ def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Pa
         assert not make_with(project, "typecheck", explicit_any)
     with subtests.test("bandit checks a second top-level folder"):
         assert not make_with(project, "security", written(commons / "insecure.py", INSECURE))
-    # The one exclusion: a notebook that breaks ruff's and basedpyright's rules passes make gate.
+    # bandit's default excludes hold CVS, and git by default quotes a name that is not ASCII.
+    with subtests.test("bandit checks a file whatever its name"):
+        for name in ("CVS.py", "año.py"):
+            assert not make_with(project, "security", written(commons / name, INSECURE)), name
+    with subtests.test("bandit reads the project's .bandit"):
+        skips = written(project / ".bandit", "[bandit]\nskips = B324\n")
+        assert make_with(project, "security", skips, written(commons / "insecure.py", INSECURE))
+    with subtests.test("make gate skips a file that .gitignore lists and git holds no copy of"):
+        ignored = written(commons / ".gitignore", "scratch.py\n")
+        untracked = written(commons / "scratch.py", f"{UNTYPED}\n\n{INSECURE}")
+        assert make_with(project, "gate", ignored, untracked)
+    # The one exclusion: a notebook that breaks the rules of ruff, basedpyright and bandit passes.
     with subtests.test("a bad notebook leaves make gate green"):
         assert make_with(project, "gate", written(project / "explore.ipynb", NOTEBOOK))
 
