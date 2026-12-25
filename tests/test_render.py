@@ -97,6 +97,7 @@ def paid(session: Session) -> float:
 def on_connect(connection: object, record: object) -> str:  # noqa: ARG001 The event passes both.
     return str(connection)
 """
+UNSET = "class Order:\n    fee: int\n"
 RETYPED = 'class Order:\n    fee = 1\n\n\nclass Refund(Order):\n    fee = "none"\n'
 OWN_HOOK = (
     "      - id: no-forbidden\n        name: no forbidden word\n        entry: forbidden\n"
@@ -616,10 +617,15 @@ def check_the_type_rules(subtests: pytest.Subtests, out: Path, project: Path) ->
         assert make_with(project, "gate", written(revision, REVISION))
         misspelt = REVISION.replace("drop_table", "drop_tabel", 1)
         assert not make_with(project, "typecheck", written(revision, misspelt))
+    models = project / "app/models"
+    models.mkdir()
     with subtests.test("code with no fault passes make gate with no skipped type check"):
-        assert make_with(project, "gate", written(project / "app/orders.py", ORDERS))
+        assert make_with(project, "gate", written(models / "orders.py", ORDERS))
+    with subtests.test("typecheck stops a class outside the models that never sets an attribute"):
+        assert not make_with(project, "typecheck", written(project / "app/unset.py", UNSET))
     with subtests.test("typecheck stops a subclass that gives an attribute another type"):
         assert not make_with(project, "typecheck", written(project / "app/retyped.py", RETYPED))
+    shutil.rmtree(models)
     shutil.rmtree(project / "database")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(out / name, project)
@@ -974,7 +980,7 @@ def assert_has_parts(project: Path, parts: list[str]) -> None:
     services = "api" in parts or "batch" in parts
     assert (project / ".claude/rules/services.md").is_file() == services
     from_api = ["FAST"] if "api" in parts else []
-    from_database = ["revisions", "columns", "jscpd"] if "database" in parts else []
+    from_database = ["revisions", "jscpd"] if "database" in parts else []
     assert tool_settings(project) == from_api + from_database
 
 
@@ -987,7 +993,6 @@ def tool_settings(project: Path) -> list[str]:
     added = {
         "FAST": '"FAST"' in (project / "ruff.base.toml").read_text(),
         "revisions": "executionEnvironments" in pyright,
-        "columns": "reportUninitializedInstanceVariable" in pyright,
         "jscpd": "database/**" in jscpd["ignore"],
     }
     return [setting for setting, is_there in added.items() if is_there]
