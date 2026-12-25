@@ -12,13 +12,7 @@ from collections.abc import Generator, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
-
-# The template renders the JSON this test reads, in the shape the TypedDicts below state, and a
-# shape a cast gets wrong still fails the check that reads it, with a KeyError.
-# Tried TypeIs functions, the ban's fix, but basedpyright reports json.loads's Any result as soon
-# as a function takes it to narrow it.
-# Tried pydantic, but the render test runs on uvx's pytest alone.
-from typing import TypedDict, cast  # noqa: TID251
+from typing import TypedDict
 
 import pytest
 
@@ -74,6 +68,36 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("price")
 '''
+ORDERS = """from sqlalchemy import text
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+import app.core  # noqa: F401 Importing the module registers its listeners.
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    amount: Mapped[float]
+
+
+def paid(session: Session) -> float:
+    total: float = session.execute(
+        text(
+            "SELECT sum(amount) FROM orders JOIN payments ON payments.order_id = orders.id "
+            "WHERE payments.settled_at IS NOT NULL"
+        )
+    ).scalar_one()
+    return total
+
+
+def on_connect(connection: object, record: object) -> str:  # noqa: ARG001 The event passes both.
+    return str(connection)
+"""
+RETYPED = 'class Order:\n    fee = 1\n\n\nclass Refund(Order):\n    fee = "none"\n'
 OWN_HOOK = (
     "      - id: no-forbidden\n        name: no forbidden word\n        entry: forbidden\n"
     "        language: pygrep\n        types: [python]\n"
@@ -140,7 +164,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_a_projects_own_target(subtests, project)
     check_what_lint_check_reads(subtests, project)
     check_every_python_file_but_notebooks(subtests, project)
-    check_an_alembic_revision(subtests, tmp_path, project)
+    check_the_type_rules(subtests, tmp_path, project)
     check_duplication(subtests, project)
     check_a_project_without_tests(subtests, tmp_path, project)
     check_the_commit_hooks(subtests, project)
@@ -581,7 +605,7 @@ def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Pa
         assert make_with(project, "gate", written(project / "explore.ipynb", NOTEBOOK))
 
 
-def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Path) -> None:
+def check_the_type_rules(subtests: pytest.Subtests, out: Path, project: Path) -> None:
     # The revision is as Alembic writes it, once ruff fixes it; its sa.Double() is Double[Unknown].
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(project / name, out)
@@ -592,6 +616,10 @@ def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Pat
         assert make_with(project, "gate", written(revision, REVISION))
         misspelt = REVISION.replace("drop_table", "drop_tabel", 1)
         assert not make_with(project, "typecheck", written(revision, misspelt))
+    with subtests.test("code with no fault passes make gate with no skipped type check"):
+        assert make_with(project, "gate", written(project / "app/orders.py", ORDERS))
+    with subtests.test("typecheck stops a subclass that gives an attribute another type"):
+        assert not make_with(project, "typecheck", written(project / "app/retyped.py", RETYPED))
     shutil.rmtree(project / "database")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(out / name, project)
@@ -895,7 +923,7 @@ def type_and_help(copier_yaml: Path) -> list[str]:
 
 
 def stack(project: Path) -> Stack:
-    return cast(Stack, json.loads((project / ".claude/hooks/stack/stack.json").read_text()))
+    return json.loads((project / ".claude/hooks/stack/stack.json").read_text())
 
 
 def stack_parts(project: Path) -> list[str]:
@@ -946,7 +974,7 @@ def assert_has_parts(project: Path, parts: list[str]) -> None:
     services = "api" in parts or "batch" in parts
     assert (project / ".claude/rules/services.md").is_file() == services
     from_api = ["FAST"] if "api" in parts else []
-    from_database = ["revisions", "jscpd"] if "database" in parts else []
+    from_database = ["revisions", "columns", "jscpd"] if "database" in parts else []
     assert tool_settings(project) == from_api + from_database
 
 
@@ -954,11 +982,12 @@ def tool_settings(project: Path) -> list[str]:
     # basedpyright's settings are JSON with comments, each on a line of its own.
     pyright_lines = (project / "basedpyright.base.json").read_text().splitlines(keepends=True)
     pyright_json = "".join(line for line in pyright_lines if not re.match(" *//", line))
-    pyright = cast(dict[str, object], json.loads(pyright_json))
-    jscpd = cast(Jscpd, json.loads((project / ".jscpd.json").read_text()))
+    pyright: dict[str, object] = json.loads(pyright_json)
+    jscpd: Jscpd = json.loads((project / ".jscpd.json").read_text())
     added = {
         "FAST": '"FAST"' in (project / "ruff.base.toml").read_text(),
         "revisions": "executionEnvironments" in pyright,
+        "columns": "reportUninitializedInstanceVariable" in pyright,
         "jscpd": "database/**" in jscpd["ignore"],
     }
     return [setting for setting, is_there in added.items() if is_there]
@@ -976,7 +1005,7 @@ def files_with_jinja(project: Path) -> list[Path]:
 
 
 def decision_on_a_migration_docstring(project: Path) -> str:
-    settings = cast(Settings, json.loads((project / ".claude/settings.json").read_text()))
+    settings: Settings = json.loads((project / ".claude/settings.json").read_text())
     hooks = (hook for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
     (guard,) = (hook["command"] for hook in hooks if "practices/guard.sh" in hook["command"])
     write = {
@@ -995,7 +1024,8 @@ def decision_on_a_migration_docstring(project: Path) -> str:
     ).stdout
     if not answer.strip():
         return "none"
-    decision = cast(HookAnswer, json.loads(answer)).get("hookSpecificOutput", Decision())
+    hook_answer: HookAnswer = json.loads(answer)
+    decision = hook_answer.get("hookSpecificOutput", Decision())
     return decision.get("permissionDecision", "none")
 
 
