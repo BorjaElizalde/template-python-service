@@ -9,15 +9,52 @@
   // async call left without await.
   // Tried `_ = ` before each such call, the rule's documented fix, but on every call made for its
   // effect it adds an assignment that says nothing.
-  "reportUnusedCallResult": false
+  "reportUnusedCallResult": false,
+  // reportAny: it reports most uses of a value that a library returns as Any, such as a raw SQL
+  // row, a pandas cell or a logger, whatever type the code declares for it. reportExplicitAny
+  // still reports each Any written in the code, and the reportUnknown rules each type left out.
+  // Tried a check at run time, which clears a report, but most of these values are ones that a
+  // query or our own code guarantees, and those take no guard.
+  // Tried turning it off in tests/ alone, but the package's reports point at the same values.
+  "reportAny": false,
+  // reportImplicitStringConcatenation: it looks for a missing comma between two strings, but ruff
+  // format joins two that fit on one line, so it reports long texts split on purpose, such as SQL.
+  // Tried parentheses around each text, which clear a report, but around a call's only argument
+  // ruff's UP034 reports them, and make lint removes them.
+  // Tried ruff's ISC004, which looks only in a list, a tuple or a set, but it too sees only the
+  // strings too long to join.
+  "reportImplicitStringConcatenation": false,
+  // reportUnannotatedClassAttribute: a value such as __tablename__ = "orders" shows its own type.
+  // The fault behind the rule is a subclass that gives the attribute another type, and
+  // reportIncompatibleUnannotatedOverride reports that subclass. It also reports a subclass that
+  // gives a constant in capitals another value, until the first class declares the constant's type.
+  // Tried a type on each attribute, the rule's documented fix, but it repeats what the value shows.
+  "reportUnannotatedClassAttribute": false,
+  "reportIncompatibleUnannotatedOverride": true,
+  // reportUnusedImport, reportUnusedParameter: ruff's F401 and ARG report the same code, so an
+  // import or a parameter that must stay takes one skipped check, not two.
+  // Tried turning ruff's rules off instead, but make lint removes an unused import through F401,
+  // and ARG passes the parameters of a stub, whose body is `...`.
+  "reportUnusedImport": false,
+  "reportUnusedParameter": false
 {%- if 'database' in parts %},
-  // reportUnknownArgumentType: Alembic writes the revisions in database/versions, and it writes the
-  // Double column types, such as sa.Double(), with no type argument, so each is Double[Unknown].
-  // An entry's imports resolve from its root, so extraPaths adds the project's root back for a
-  // revision that imports the project's own modules, such as a helper under database/.
-  // Tried excluding database/versions, but then no check reads the code that changes the data.
-  // Tried editing the project's script.py.mako, but it writes only the header, not the columns.
+  // An entry's imports resolve from its root, so extraPaths adds the project's root back for a file
+  // that imports the project's own modules.
   "executionEnvironments": [
+    // reportUninitializedInstanceVariable: SQLAlchemy sets each column that a model declares as
+    // Mapped[...] with no value, and the rule reports every one.
+    // Tried `= mapped_column()` on each column, which clears a report, but it adds nothing to what
+    // Mapped[...] says.
+    {
+      "root": "{{ package_name }}/models",
+      "extraPaths": ["."],
+      "reportUninitializedInstanceVariable": false
+    },
+    // reportUnknownArgumentType: Alembic writes the revisions in database/versions, and it writes
+    // the Double column types, such as sa.Double(), with no type argument, so each is
+    // Double[Unknown].
+    // Tried excluding database/versions, but then no check reads the code that changes the data.
+    // Tried editing the project's script.py.mako, but it writes only the header, not the columns.
     {"root": "database/versions", "extraPaths": ["."], "reportUnknownArgumentType": false}
   ]
 {%- endif %}
