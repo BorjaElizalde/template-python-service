@@ -47,10 +47,11 @@ def and_more(items: list[str]) -> str:
     return f" (and {len(items) - 1} more)" if len(items) > 1 else ""
 
 
-DURABILITY = (
-    "Will it still be true, and still make sense, in a year, to a reader who never saw today's"
-    " change? Say what holds, not what changed: no versions it moved from, no past bugs, no"
-    ' "now", "no longer", "since" or "used to".'
+SAY_IT_IN_CODE = (
+    "Remove the whole text, the old part too. Say it with a name, a type, a smaller function or a"
+    " test, and leave the rest out. Only a fact that a later session needs and that no code can"
+    " show, such as how a provider behaves, goes in a rule file: the project's own one for that"
+    " topic in .claude/rules/, or a new one."
 )
 
 # The tools that check the code, whose docs a stop sends the agent to first.

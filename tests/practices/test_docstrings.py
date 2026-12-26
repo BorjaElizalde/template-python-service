@@ -20,7 +20,9 @@ from practice import Stack
 
 ARGS = '    """Do the thing.\n\n    Args:\n        x: the thing.\n    """'
 BATCH_CLI = "app/batch/main.py"
-RUN = "def run(task_name: str | None = None):"
+RUN = "@click.command()\ndef run(task_name: str | None = None):"
+GET_ME = '@router.get("/me")\nasync def get_me():'
+LIST_ITEMS = "@mcp.tool\nasync def list_items():"
 BATCH = Stack(package="app", parts=frozenset({"batch"}))
 API = Stack(package="app", parts=frozenset({"api"}))
 DATABASE = Stack(package="app", parts=frozenset({"database"}))
@@ -42,8 +44,8 @@ DATABASE = Stack(package="app", parts=frozenset({"database"}))
         ),
     ),
 )
-def test_a_function_docstring_in_any_form_reminds(docstring: str) -> None:
-    assert answer(edit_call(APP, "def f():", f"def f():\n{docstring}")) == REMIND
+def test_an_internal_function_docstring_in_any_form_stops(docstring: str) -> None:
+    assert answer(edit_call(APP, "def f():", f"def f():\n{docstring}")) == STOP
 
 
 @pytest.mark.parametrize(
@@ -55,19 +57,60 @@ def test_a_function_docstring_in_any_form_reminds(docstring: str) -> None:
             "migration function docstring",
             MIGRATION,
             "def upgrade() -> None:",
-            '    """Upgrade schema."""',
+            '    """Add the price table."""',
         ),
-        ("Args: on a function, which the reminder rules out", APP, "def f(x):", ARGS),
+        ("Args: on a function", APP, "def f(x):", ARGS),
+        ("decorated function", APP, "@cache\ndef f():", '    """Do the thing."""'),
+        ("attribute docstring", APP, "class Fee:\n    x: int", '    """The amount in cents."""'),
+        (
+            "string in the middle of a body",
+            APP,
+            "def f():\n    x = 1",
+            '    """Callers must hold the user lock."""\n    return x',
+        ),
+        (
+            "string above a function",
+            APP,
+            "x = 1",
+            '"""Callers must hold the user lock."""\ndef f(): ...',
+        ),
+        (
+            "helper beside the endpoints",
+            ROUTER,
+            "def _offer(load: Load) -> Offer:",
+            '    """Build the offer."""',
+        ),
+        (
+            "helper beside the MCP tools",
+            TOOL,
+            "def check_names(names: list[str]):",
+            '    """Refuse an unknown name."""',
+        ),
     ),
 )
-def test_a_docstring_on_internal_code_reminds(rel: str, header: str, docstring: str) -> None:
-    assert answer(edit_call(rel, header, f"{header}\n{docstring}")) == REMIND
+def test_a_docstring_on_internal_code_stops(rel: str, header: str, docstring: str) -> None:
+    assert answer(edit_call(rel, header, f"{header}\n{docstring}")) == STOP
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    cases(
+        ("reworded", '    """Do the thing."""', '    """Do the thing well."""'),
+        (
+            "longer, its first line kept",
+            '    """Do the thing.\n    """',
+            '    """Do the thing.\n\n    Long story.\n    """',
+        ),
+    ),
+)
+def test_a_change_to_an_old_internal_docstring_stops(old: str, new: str) -> None:
+    assert answer(edit_call(APP, old, new, f"def f():\n{old}\n    return 1")) == STOP
 
 
 @pytest.mark.parametrize(
     ("rel", "header", "docstring"),
     cases(
-        ("endpoint", ROUTER, "async def get_me():", '    """Return the signed-in user."""'),
+        ("endpoint", ROUTER, GET_ME, '    """Return the signed-in user."""'),
         (
             "API response model",
             "app/api/v1/responses.py",
@@ -86,11 +129,11 @@ def test_a_docstring_on_internal_code_reminds(rel: str, header: str, docstring: 
             "class Status(str, Enum):",
             '    """How urgent an item is."""',
         ),
-        ("MCP tool", TOOL, "async def list_items():", '    """List the team\'s items."""'),
+        ("MCP tool", TOOL, LIST_ITEMS, '    """List the team\'s items."""'),
         (
             "MCP tool in a subpackage",
             "app/api/mcp/tools/guides/case.py",
-            "async def get_guide():",
+            "@mcp.tool\nasync def get_guide():",
             '    """Call this first."""',
         ),
         (
@@ -99,11 +142,36 @@ def test_a_docstring_on_internal_code_reminds(rel: str, header: str, docstring: 
             "class OverviewResponse(MCPBaseModel):",
             '    """Current net position."""',
         ),
+        (
+            "API type",
+            "app/api/v1/types.py",
+            "class Locale(StrEnum):",
+            '    """The language of the answer."""',
+        ),
         ("batch CLI command", BATCH_CLI, RUN, '    """Run the named batch task."""'),
+        ("command in any other file", "tools/case.py", RUN, '    """Serve the app locally."""'),
+        (
+            "command group",
+            "app/research/cli.py",
+            '@cli.group("jobs")\ndef jobs():',
+            '    """Work with the queue."""',
+        ),
+        (
+            "Typer app's callback",
+            "tools/case.py",
+            "@app.callback()\ndef main():",
+            '    """Manage the local app."""',
+        ),
+        (
+            "enum on the wire in a shared package",
+            "commons/types.py",
+            "class Currency(StrEnum):",
+            '    """The currency of an amount."""',
+        ),
         (
             "Returns: on an MCP tool",
             TOOL,
-            "async def list_items():",
+            LIST_ITEMS,
             '    """List them.\n\n    Returns:\n        The items.\n    """',
         ),
     ),
@@ -117,14 +185,14 @@ def test_a_docstring_on_the_outside_surface_reminds(rel: str, header: str, docst
     cases(
         (
             "under a multi-line signature",
-            REMIND,
+            STOP,
             ") -> int:",
             ') -> int:\n    """Return x."""',
             "async def f(\n    x: int,\n) -> int:\n    return x",
         ),
         (
             "bare opening quote already in the file",
-            REMIND,
+            STOP,
             "def f():\n    pass",
             'def f():\n    """\n    Do the thing.\n    """\n    pass',
             'SQL = """\nSELECT 1\n"""\n\ndef f():\n    pass',
@@ -149,7 +217,7 @@ def test_a_docstring_is_found_among_the_lines_around_it(
     cases(
         (
             "contract moved into the docstring",
-            REMIND,
+            STOP,
             "# Callers must hold the user lock.\ndef f():",
             'def f():\n    """Callers must hold the user lock."""',
         ),
@@ -161,7 +229,7 @@ def test_a_docstring_is_found_among_the_lines_around_it(
         ),
     ),
 )
-def test_moved_text_reminds_only_when_it_becomes_a_docstring(want: str, old: str, new: str) -> None:
+def test_moved_text_stops_only_when_it_becomes_a_docstring(want: str, old: str, new: str) -> None:
     assert answer(edit_call(APP, old, new)) == want
 
 
@@ -263,16 +331,32 @@ def test_an_f_string_or_bytes_under_a_def_line_is_silent(header: str, string: st
             "the Args: section becomes the parameter descriptions",
             EVERY_PART,
             TOOL,
-            "async def list_items(x):",
-            f"async def list_items(x):\n{ARGS}",
+            LIST_ITEMS,
+            f"{LIST_ITEMS}\n{ARGS}",
         ),
         (
-            "no part: an endpoint's docstring gets the reminder for internal code",
-            "prefers code that explains itself",
+            "no part: an endpoint's docstring is internal",
+            "no reader outside the code sees",
             NO_PART,
             ROUTER,
-            "async def get_me():",
-            'async def get_me():\n    """Return the signed-in user."""',
+            GET_ME,
+            f'{GET_ME}\n    """Return the signed-in user."""',
+        ),
+        (
+            "the stop names the definition",
+            "- `def f():`",
+            EVERY_PART,
+            APP,
+            "def f():",
+            'def f():\n    """Do the thing."""',
+        ),
+        (
+            "the stop says what a body left empty gets",
+            "`pass`, or `...`",
+            EVERY_PART,
+            APP,
+            "class CaseError(Exception): ...",
+            'class CaseError(Exception):\n    """The case failed."""',
         ),
         (
             "batch: the CLI docstring's reader is --help",
@@ -287,8 +371,8 @@ def test_an_f_string_or_bytes_under_a_def_line_is_silent(header: str, string: st
             "(the MCP client)",
             API,
             TOOL,
-            "async def list_items():",
-            'async def list_items():\n    """List the team\'s items."""',
+            LIST_ITEMS,
+            f'{LIST_ITEMS}\n    """List the team\'s items."""',
         ),
     ),
 )
@@ -299,14 +383,6 @@ def test_message_says(phrase: str, stack: Stack, rel: str, old: str, new: str) -
 @pytest.mark.parametrize(
     ("phrase", "stack", "rel", "old", "new"),
     cases(
-        (
-            "no part: the module docstring stop names no migration",
-            "Alembic",
-            NO_PART,
-            APP,
-            "import os",
-            '"""Service helpers."""\nimport os',
-        ),
         (
             "batch: the CLI docstring's reminder asks for no API error code",
             "ERR_",
@@ -320,8 +396,8 @@ def test_message_says(phrase: str, stack: Stack, rel: str, old: str, new: str) -
             "the Args: section",
             EVERY_PART,
             ROUTER,
-            "async def get_me(x):",
-            f"async def get_me(x):\n{ARGS}",
+            GET_ME,
+            f"{GET_ME}\n{ARGS}",
         ),
     ),
 )
