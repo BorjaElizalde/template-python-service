@@ -1,5 +1,5 @@
 import pytest
-from guard import APP, REMIND, SILENT, answer, cases, edit_call, write_call
+from guard import APP, SILENT, STOP, answer, cases, edit_call, write_call
 
 FIRST_CONFLICT = "<<<<<<< HEAD\nx = 1  # noqa\n=======\nx = 2  # noqa\n>>>>>>> branch\n"
 LAST_CONFLICT = "<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> branch\n"
@@ -33,7 +33,7 @@ def test_a_new_file_that_does_not_parse_is_silent(content: str) -> None:
         ),
         (
             "the last conflict resolved with a new line, which is judged",
-            REMIND,
+            STOP,
             LAST_CONFLICT,
             "y = 3  # the provider pads amounts\n",
             ONE_CONFLICT,

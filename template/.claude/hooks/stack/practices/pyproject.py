@@ -151,8 +151,8 @@ def items(value: object) -> list[object]:
     return [] if value is None else [value]
 
 
+# tomllib gives a TOML array as a list and a table as a dict, with str keys.
 def is_list(value: object) -> TypeIs[list[object]]:
-    # tomllib gives a TOML array as a list and a table as a dict, with str keys.
     return isinstance(value, list)
 
 

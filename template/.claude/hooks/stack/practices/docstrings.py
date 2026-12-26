@@ -3,11 +3,9 @@ import ast
 import re
 from collections.abc import Iterator
 
-from practice import Edit, Finding, Stack, and_more, reason_form, short
-from source import PythonFile, comment_block_above, comments_above, plain_comment
+from practice import SAY_IT_IN_CODE, Edit, Finding, Stack, and_more, short
+from source import PythonFile
 
-# The API's files whose docstrings a reader outside the code reads, with that reader. Its models can
-# take their enums from the types.py of any top-level package.
 API_READERS = [
     (
         r"{package}/api/v1/(routers/.+|responses|types|core/schemas)|[^/]+/types",
@@ -15,9 +13,7 @@ API_READERS = [
     ),
     (r"{package}/api/mcp/(tools/.+|responses)", "the MCP client"),
 ]
-# The decorator of a click or typer command, such as `click.command()` or `cli.group("jobs")`, or
-# of a typer app's callback.
-COMMAND = re.compile(r"([\w.]+\.)?(command|group|callback)\b")
+CLI_COMMAND = re.compile(r"([\w.]+\.)?(command|group|callback)\b")
 ARGS_SECTION = re.compile(
     r"\s*(args|arguments|parameters|params)\s*:?\s*$|\s*:(param|type)\b", re.IGNORECASE
 )
@@ -30,24 +26,23 @@ MCP_ARGS = (
 
 
 def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
-    nodes = [node for node in ast.walk(file.tree) if isinstance(node, Documentable)]
-    if migration(edit.rel, stack):
-        nodes.remove(file.tree)
-    readers = {node: outside_reader(node, edit.rel, stack) for node in nodes}
-    stopped = [
+    documented = [
         node
-        for node, reader in readers.items()
-        if reader is None and (adds_docstring(edit, node) or adds_comment_above(edit, file, node))
+        for node in ast.walk(file.tree)
+        if isinstance(node, Documentable) and adds_docstring(edit, node)
     ]
-    if stopped:
-        yield internal_stop([first_line(edit, node) for node in stopped])
-        return
-    documented = [node for node in nodes if adds_docstring(edit, node)]
+    if migration(edit.rel, stack) and file.tree in documented:
+        documented.remove(file.tree)
     if not documented:
         return
-    with_args = mcp_tool(edit.rel, stack) and any(args_section(node) for node in documented)
+    readers = [outside_reader(node, edit.rel, stack) for node in documented]
     lines = [first_line(edit, node) for node in documented]
-    yield outside_remind(readers[documented[0]], lines, stack, with_args=with_args)
+    if None in readers:
+        internal = [line for line, reader in zip(lines, readers, strict=True) if reader is None]
+        yield internal_stop(internal)
+        return
+    with_args = mcp_tool(edit.rel, stack) and any(args_section(node) for node in documented)
+    yield outside_remind(readers[0], lines, stack, with_args=with_args)
 
 
 def migration(rel: str, stack: Stack) -> bool:
@@ -66,12 +61,10 @@ def mcp_tool(rel: str, stack: Stack) -> bool:
 def outside_reader(node: Documentable, rel: str, stack: Stack) -> str | None:
     if isinstance(node, ast.Module):
         return None
-    if any(COMMAND.match(ast.unparse(decorator)) for decorator in node.decorator_list):
+    if any(CLI_COMMAND.match(ast.unparse(decorator)) for decorator in node.decorator_list):
         return "--help"
-    # An endpoint or an MCP tool is known by its decorator: a plain function there is a helper.
-    if isinstance(node, ast.ClassDef) or node.decorator_list:
-        return api_reader(rel, stack)
-    return None
+    is_plain_function = not isinstance(node, ast.ClassDef) and not node.decorator_list
+    return None if is_plain_function else api_reader(rel, stack)
 
 
 def api_reader(rel: str, stack: Stack) -> str | None:
@@ -91,29 +84,6 @@ def adds_docstring(edit: Edit, node: Documentable) -> bool:
     return not edit.added_at.isdisjoint(lines)
 
 
-def adds_comment_above(edit: Edit, file: PythonFile, node: Documentable) -> bool:
-    if isinstance(node, ast.Module):
-        return False
-    top, *below = (*node.decorator_list, node)
-    if adds_prose_above(edit, file, top) and not opens_a_body(node, file.tree):
-        return True
-    return any(adds_prose_above(edit, file, part) for part in below)
-
-
-def adds_prose_above(edit: Edit, file: PythonFile, part: ast.expr | Definition) -> bool:
-    at = part.lineno - 1
-    block = comment_block_above(edit.new, at, file.comments)
-    added = any(line in edit.added_at and plain_comment(file.comments[line]) for line in block)
-    return added and not reason_form(comments_above(edit.new, at, file.comments))
-
-
-def opens_a_body(definition: Definition, tree: ast.Module) -> bool:
-    # A comment above the first method opens the class's body, where the class's own contract goes.
-    return any(
-        isinstance(node, Definition) and node.body[0] is definition for node in ast.walk(tree)
-    )
-
-
 def args_section(node: Documentable) -> bool:
     docstring = ast.get_docstring(node) or ""
     return any(ARGS_SECTION.match(line) for line in docstring.splitlines())
@@ -127,14 +97,10 @@ def first_line(edit: Edit, node: Documentable) -> str:
 def internal_stop(lines: list[str]) -> Finding:
     bullets = "\n".join(f"- `{short(line)}`" for line in lines)
     text = (
-        "Stopped by the practices hook, docstring rule (Docstrings in .claude/rules/). This edit"
-        " adds or changes a docstring that no reader outside the code sees, or a comment directly"
-        f" above a definition, which is a docstring in all but name:\n{bullets}\nInternal code has"
-        " neither, except a skipped check and its reason above a definition. Remove the whole text,"
-        " an old docstring too. Where the names, the types and the structure don't say it, change"
-        " them. Keep only what the code can't show, such as a contract callers must respect, as a"
-        " one-line comment in the body, beside the line it is about. A body left empty gets `pass`,"
-        " or `...` in a Protocol or abstract stub."
+        "Stopped by the practices hook, docstring rule (Docstrings and comments in .claude/rules/)."
+        " This edit adds or changes a docstring that no reader outside the code sees:\n"
+        f"{bullets}\n{SAY_IT_IN_CODE} Don't turn it into a comment: this hook stops that too. A"
+        " body left empty gets `pass`, or `...` in a Protocol or abstract stub."
     )
     return Finding("stop", text)
 
@@ -144,10 +110,10 @@ def outside_remind(
 ) -> Finding:
     error_codes = " by their ``ERR_...`` code" if "api" in stack.parts else ""
     text = (
-        "Practices hook, docstring rule (Docstrings in .claude/rules/). This docstring is read"
-        f" outside the code ({reader}): `{short(lines[0])}`{and_more(lines)}. Write for that reader"
-        " in one to three sentences: what it does for them, what to send, what comes back, and"
-        f" which errors come back{error_codes}. No internals (tables, sessions, transactions,"
-        " internal steps, other modules, history)."
+        "Practices hook, docstring rule (Docstrings and comments in .claude/rules/). This docstring"
+        f" is read outside the code ({reader}): `{short(lines[0])}`{and_more(lines)}. Write for"
+        " that reader in one to three sentences: what it does for them, what to send, what comes"
+        f" back, and which errors come back{error_codes}. No internals (tables, sessions,"
+        " transactions, internal steps, other modules, history)."
     )
     return Finding("remind", text + (MCP_ARGS if with_args else ""))

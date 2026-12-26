@@ -3,7 +3,6 @@ from guard import (
     APP,
     CONFTEST,
     IN_TESTS,
-    REMIND,
     SILENT,
     STOP,
     TRIED,
@@ -87,10 +86,10 @@ def test_the_reason_after_a_noqa_code(want: str, reason: str) -> None:
     ("want", "above"),
     cases(
         ("reason above, code in between", STOP, f"# Defined by the plugin loader. {TRIED}\ny = 1"),
-        ("reason on the lines above", REMIND, f"# Defined by the plugin loader.\n# {TRIED}"),
+        ("reason on the lines above", SILENT, f"# Defined by the plugin loader.\n# {TRIED}"),
         (
             "a Tried sentence wrapped over two lines",
-            REMIND,
+            SILENT,
             (
                 "# Defined by the plugin loader.\n# Tried importing it, but the import\n"
                 "#   cycles back into this module."
@@ -106,7 +105,6 @@ def test_a_reason_on_the_lines_above_a_noqa(want: str, above: str) -> None:
     ("above", "line"),
     cases(
         ("reason above a bare noqa", f"# Defined by the plugin loader.\n# {TRIED}", "x = c()"),
-        ("stop wins over a reminder", "# A comment.", "a = 1\nb = 1"),
     ),
 )
 def test_a_bare_noqa_under_comment_lines_stops(above: str, line: str) -> None:
@@ -120,7 +118,7 @@ def test_a_bare_noqa_under_comment_lines_stops(above: str, line: str) -> None:
         ("pyright directive, no reason", STOP, APP, "# pyright: basic", "import x"),
         (
             "pyright directive + reason above",
-            REMIND,
+            SILENT,
             APP,
             f"# Generated module; types come from the wire.\n# {TRIED}\n# pyright: basic",
             "import x",
@@ -129,7 +127,7 @@ def test_a_bare_noqa_under_comment_lines_stops(above: str, line: str) -> None:
         ("fmt off, trailing reason", STOP, APP, f"# fmt: off  # aligned table. {TRIED}", "x = [1]"),
         (
             "fmt off + reason above",
-            REMIND,
+            SILENT,
             IN_TESTS,
             f"# One case per row reads as a spec.\n# {TRIED}\n# fmt: off",
             "x = [1]",
@@ -152,7 +150,7 @@ def test_a_directive_on_a_line_of_its_own(want: str, rel: str, above: str, line:
         ),
         (
             "jscpd ignore-start + reason above",
-            REMIND,
+            SILENT,
             f"# The two totals change apart.\n# {TRIED}\n# jscpd:ignore-start",
         ),
     ),
@@ -173,7 +171,7 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         ),
         (
             "skipif + reason + Tried comment",
-            REMIND,
+            SILENT,
             f'@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows")  # {TRIED}',
         ),
         (
@@ -188,7 +186,7 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         ),
         (
             "filterwarnings mark + reason",
-            REMIND,
+            SILENT,
             (
                 '@pytest.mark.filterwarnings("ignore::DeprecationWarning")'
                 f"  # The SDK warns on import. {TRIED}"
@@ -207,7 +205,7 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         # The parser reads each call and each comment whole, whatever lines it spans.
         (
             "mark with its filter on the next line + reason above",
-            REMIND,
+            SILENT,
             (
                 f"# The SDK warns on import.\n# {TRIED}\n"
                 '@pytest.mark.filterwarnings(\n    "ignore::DeprecationWarning"\n)'
@@ -220,10 +218,18 @@ def test_a_jscpd_block_around_a_copy(want: str, start: str) -> None:
         ),
         (
             "skipif split over lines, its reason inside the call",
-            REMIND,
+            SILENT,
             (
                 '@pytest.mark.skipif(\n    sys.platform == "win32",\n'
                 f'    reason="no fork on Windows",\n)  # {TRIED}'
+            ),
+        ),
+        (
+            "skipif split over lines, its reason between them",
+            SILENT,
+            (
+                f'@pytest.mark.skipif(\n    # {TRIED}\n    sys.platform == "win32",\n'
+                '    reason="no fork on Windows",\n)'
             ),
         ),
     ),
@@ -244,7 +250,7 @@ def test_a_mark_on_a_test(want: str, decorator: str) -> None:
         ),
         (
             "pytest.skip + reason above",
-            REMIND,
+            SILENT,
             (
                 f"    # The icon list lives only upstream.\n    # {TRIED}\n"
                 '    pytest.skip(f"Lucide icon source unreachable: {exc}")'
@@ -274,7 +280,7 @@ def test_a_skip_in_a_test_body(want: str, body: str) -> None:
         ),
         (
             "conftest filter + reason",
-            REMIND,
+            SILENT,
             (
                 '    config.addinivalue_line("filterwarnings", "ignore::DeprecationWarning")'
                 f"  # The SDK warns. {TRIED}"
@@ -332,6 +338,11 @@ def test_a_module_mark_that_lets_warnings_pass_stops(new: str) -> None:
             "edit next to an old bare noqa",
             SILENT,
             edit_call(APP, "x = 1  # noqa\ny = 1", "x = 1  # noqa\ny = 2"),
+        ),
+        (
+            "reason added above an old skipped check",
+            SILENT,
+            edit_call(APP, "x = c()  # noqa: F821", "# The stub lacks c.\nx = c()  # noqa: F821"),
         ),
         (
             "Write keeping an old bare noqa",

@@ -1,5 +1,17 @@
 import pytest
-from guard import APP, COMMONS, IN_TESTS, REMIND, SILENT, STOP, TRIED, answer, cases, edit_call
+from guard import (
+    APP,
+    COMMONS,
+    IN_TESTS,
+    REMIND,
+    SILENT,
+    STOP,
+    TRIED,
+    answer,
+    cases,
+    edit_call,
+    says,
+)
 
 BODY = "def f():\n    y = f()"
 TRY = "    try:\n        y = f()\n    except ValueError:"
@@ -17,35 +29,9 @@ def test_a_new_except_reminds_outside_tests(want: str, rel: str) -> None:
     assert answer(edit_call(rel, "    y = f()", f"{TRY}\n        y = None", BODY)) == want
 
 
-@pytest.mark.parametrize(
-    "new",
-    cases(
-        (
-            "reason on the except line",
-            f"{TRY}  # the provider sends blanks for missing amounts\n        y = None",
-        ),
-        (
-            "reason as the handler's first line",
-            f"{TRY}\n        # The provider sends blanks for missing amounts.\n        y = None",
-        ),
-        (
-            "reason on the line above",
-            (
-                "    try:\n        y = f()\n    # The provider sends blanks for missing amounts.\n"
-                "    except ValueError:\n        y = None"
-            ),
-        ),
-        (
-            "two new excepts, one without a reason",
-            (
-                f"{TRY}  # the provider sends blanks\n        y = None\n"
-                "    except KeyError:\n        y = 0"
-            ),
-        ),
-    ),
-)
-def test_a_new_except_with_a_reason_still_reminds(new: str) -> None:
-    assert answer(edit_call(APP, "    y = f()", new, BODY)) == REMIND
+def test_the_reminder_on_an_except_asks_for_no_comment() -> None:
+    reminder = says(edit_call(APP, "    y = f()", f"{TRY}\n        y = None", BODY))
+    assert "comment" not in reminder
 
 
 @pytest.mark.parametrize(

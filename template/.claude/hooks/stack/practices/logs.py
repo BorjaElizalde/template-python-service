@@ -9,6 +9,7 @@ LEVELS = ("debug", "info", "warning", "error", "exception", "critical")
 METHODS = frozenset([*LEVELS, *(f"a{level}" for level in LEVELS)])
 
 
+# Where a log belongs is judgment no linter makes, so the question comes when one is written.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     if edit.rel.startswith("tests/"):
         return
@@ -22,7 +23,6 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
         " would act on (a request's outcome, a batch run, a failure), never per data item, and"
         " only if that outcome isn't already saved in the database or returned to the caller."
     )
-    # Where a log belongs is judgment no linter makes, so the question comes when one is written.
     yield Finding("remind", text)
 
 

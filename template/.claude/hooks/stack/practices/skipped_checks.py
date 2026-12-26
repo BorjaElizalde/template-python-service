@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from practice import Edit, Finding, reason_form, reason_steps, short
-from source import PythonFile, comments_above
+from source import DIRECTIVE, PythonFile, comment_block_above, comments_above
 
 SKIP_MARKS = ("pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail")
 MARK_FORM = (
@@ -29,16 +29,26 @@ WHERE_THE_REASON_GOES = (
 )
 
 
+# Each form puts the reason where its tool still reads the directive; review judges the reason.
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     unreasoned = sorted([*comment_skips(edit, file), *code_skips(edit, file)])
     if not unreasoned:
         return
-    # Each form puts the reason where its tool still reads the directive; review judges the reason.
     skips = "\n".join(
         f"- `{short(edit.new[at])}`\n  Write it in this form: {form}" for at, form in unreasoned
     )
     steps = reason_steps("skipping the check", "the skipped check")
     yield Finding("stop", f"{STOPPED}{steps}{WHERE_THE_REASON_GOES}{skips}")
+
+
+def skipped_check_lines(lines: list[str], file: PythonFile) -> set[int]:
+    directives = (range(at, at + 1) for at in file.comments if DIRECTIVE.match(file.comments[at]))
+    calls = (skip.lines for skip in pytest_skips(file.tree))
+    return {
+        at
+        for skipped in (*directives, *calls)
+        for at in (*comment_block_above(lines, skipped.start, file.comments), *skipped)
+    }
 
 
 def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
@@ -115,19 +125,22 @@ class PytestSkip:
     # A skip states why in its call, as reason="..."; a warning filter has no such argument: None.
     reason: str | None
 
+    @property
+    def lines(self) -> range:
+        return range(self.node.lineno - 1, self.node.end_lineno or self.node.lineno)
+
 
 def code_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
     # Judged when the edit adds any of its lines, so a call that ruff format split is read whole.
     for skip in pytest_skips(file.tree):
-        lines = range(skip.node.lineno - 1, skip.node.end_lineno or skip.node.lineno)
-        if edit.added_at.isdisjoint(lines):
+        if edit.added_at.isdisjoint(skip.lines):
             continue
-        comments = "\n".join(file.comments[at] for at in lines if at in file.comments)
-        above = comments_above(edit.new, lines.start, file.comments)
+        comments = "\n".join(file.comments[at] for at in skip.lines if at in file.comments)
+        above = comments_above(edit.new, skip.lines.start, file.comments)
         if skip.reason == "" or not (
             reason_form(f"{skip.reason or ''}\n{comments}") or reason_form(above)
         ):
-            yield lines.start, skip.form
+            yield skip.lines.start, skip.form
 
 
 def pytest_skips(tree: ast.Module) -> Iterator[PytestSkip]:

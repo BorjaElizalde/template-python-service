@@ -1,5 +1,17 @@
 import pytest
-from guard import APP, IN_TESTS, REMIND, SILENT, answer, cases, edit_call, says
+from guard import (
+    APP,
+    IN_TESTS,
+    REMIND,
+    ROUTER,
+    SILENT,
+    STOP,
+    TRIED,
+    answer,
+    cases,
+    edit_call,
+    says,
+)
 
 PYPROJECT = "pyproject.toml"
 DEPENDENCIES = 'dependencies = [\n    "fastapi",\n]'
@@ -24,20 +36,61 @@ CFG = "configs/default/api.yaml"
         ("trailing comment on new code", "x = 1", "x = 1\ny = 2  # the provider pads amounts"),
         ("comment added to old code", "x = 1", "x = 1  # the provider pads amounts"),
         ("comment that starts with a number", "x = 60", "x = 60  # 1 hour"),
+        ("comment that starts with a backtick", "x = 1", "# `x` counts from one.\nx = 1"),
+        ("comment that starts with a tool's word", "x = 1", "# Type of the account.\nx = 1"),
+        ("divider", "x = 1", "# --------\nx = 1"),
+        ("task tag", "x = 1", "# TODO: read it from the config.\nx = 1"),
+        (
+            "contract above a function",
+            "def f(): ...",
+            "# Callers must hold the user lock.\ndef f(): ...",
+        ),
+        (
+            "contract between a decorator and its function",
+            "@cache\ndef f(): ...",
+            "@cache\n# Callers must hold the user lock.\ndef f(): ...",
+        ),
+        (
+            "contract in the body",
+            "def f():\n    return 1",
+            "def f():\n    # Callers must hold the user lock.\n    return 1",
+        ),
+        (
+            "docstring turned into a comment",
+            'def f():\n    """Callers must hold the user lock."""\n    return 1',
+            "def f():\n    # Callers must hold the user lock.\n    return 1",
+        ),
+        (
+            "reason on a new except",
+            "y = f()",
+            "try:\n    y = f()\nexcept ValueError:  # the provider sends blanks\n    y = None",
+        ),
+        (
+            "reason in the form of a skipped check, with no skipped check",
+            "x = 1",
+            f"# The provider pads amounts. {TRIED}\nx = 1",
+        ),
+        (
+            "reason apart from its skipped check",
+            "x = c()",
+            f"# The stub lacks c. {TRIED}\n\nx = c()  # noqa: F821 the stub lacks c. {TRIED}",
+        ),
     ),
 )
-def test_a_new_prose_comment_in_python_reminds(old: str, new: str) -> None:
-    assert answer(edit_call(APP, old, new)) == REMIND
+def test_a_new_comment_in_python_stops(old: str, new: str) -> None:
+    assert answer(edit_call(APP, old, new)) == STOP
 
 
 @pytest.mark.parametrize(
-    "comment", cases(("new comment in a test", "    # The fixture holds two providers."))
+    "rel", cases(("in a test", IN_TESTS), ("beside the endpoints", ROUTER), ("in a script", "x.py"))
 )
-def test_a_new_comment_in_a_test_reminds(comment: str) -> None:
-    edit = edit_call(
-        IN_TESTS, "    y = f()", f"{comment}\n    y = f()", "def test_x():\n    y = f()"
-    )
-    assert answer(edit) == REMIND
+def test_a_new_comment_stops_in_any_python_file(rel: str) -> None:
+    assert answer(edit_call(rel, "x = 1", "# The provider pads amounts.\nx = 1")) == STOP
+
+
+def test_the_stop_names_each_comment() -> None:
+    stop = says(edit_call(APP, "x = 1", "# The provider pads amounts.\nx = 1  # 1 hour"))
+    assert "- `# The provider pads amounts.`\n- `# 1 hour`" in stop
 
 
 @pytest.mark.parametrize(
@@ -148,13 +201,13 @@ def test_a_hash_inside_a_toml_yaml_or_makefile_value_is_silent(
     cases(
         (
             "comment reminder asks the durability question",
-            "x = 1",
-            "# The provider pads amounts.\nx = 1",
+            "ttl: 1",
+            "# The cookie expires with it.\nttl: 1",
         ),
     ),
 )
 def test_the_reminder_asks_whether_it_holds_in_a_year(old: str, new: str) -> None:
-    assert "in a year" in says(edit_call(APP, old, new))
+    assert "in a year" in says(edit_call(CFG, old, new))
 
 
 @pytest.mark.parametrize(
@@ -166,7 +219,7 @@ def test_the_reminder_asks_whether_it_holds_in_a_year(old: str, new: str) -> Non
     ),
 )
 def test_a_comment_that_reads_like_history_says_so(comment: str) -> None:
-    assert "reads like history" in says(edit_call(APP, "x = 1", f"{comment}\nx = 1"))
+    assert "reads like history" in says(edit_call(CFG, "ttl: 1", f"{comment}\nttl: 1"))
 
 
 @pytest.mark.parametrize(
@@ -197,4 +250,4 @@ def test_a_version_that_dropped_a_dependency_reads_like_history(comment: str) ->
     ),
 )
 def test_comment_that_reads_like_no_history(comment: str) -> None:
-    assert "reads like history" not in says(edit_call(APP, "x = 1", f"{comment}\nx = 1"))
+    assert "reads like history" not in says(edit_call(CFG, "ttl: 1", f"{comment}\nttl: 1"))

@@ -10,7 +10,7 @@ from practice import Edit
 
 # A comment that tells a tool something, rather than a reader.
 DIRECTIVE = re.compile(
-    r"#\s*(fmt|noqa|type|pyright|nosec|pragma|ruff|jscpd|gitleaks:allow)\b|#!", re.IGNORECASE
+    r"#\s*((fmt|type|pyright|ruff|jscpd):|(noqa|nosec|pragma|gitleaks:allow)\b)|#!", re.IGNORECASE
 )
 QUOTED = re.compile(r"\"(\\.|[^\"\\])*\"|'(\\.|[^'\\])*'")
 
@@ -58,7 +58,6 @@ def comments_above(lines: list[str], at: int, comments: dict[int, str]) -> str:
 
 
 def comment_block_above(lines: list[str], at: int, comments: dict[int, str]) -> range:
-    # The lines directly above `at` that hold only a comment, up to a directive.
     top = at
     while (
         (comment := comments.get(top - 1)) is not None
@@ -70,8 +69,9 @@ def comment_block_above(lines: list[str], at: int, comments: dict[int, str]) -> 
 
 
 def plain_comment(comment: str) -> bool:
-    prose = re.match(r"#\s*[`'\"(\[]*[a-z0-9]", comment, re.IGNORECASE)
-    return prose is not None and not DIRECTIVE.match(comment)
+    return re.match(r"#\s*[a-z0-9]", comment, re.IGNORECASE) is not None and not DIRECTIVE.match(
+        comment
+    )
 
 
 def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:

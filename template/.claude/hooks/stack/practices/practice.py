@@ -26,9 +26,9 @@ class Finding:
     text: str
 
 
+# A config entry that may switch a check off, which needs a reason.
 @dataclass(frozen=True)
 class Loosening:
-    # A config entry that may switch a check off, which needs a reason.
     text: str
     # The lines the edit adds to the entry, on or above one of which its reason goes.
     added_lines: tuple[int, ...]
@@ -46,6 +46,13 @@ def short(line: str) -> str:
 def and_more(items: list[str]) -> str:
     return f" (and {len(items) - 1} more)" if len(items) > 1 else ""
 
+
+SAY_IT_IN_CODE = (
+    "Remove the whole text, the old part too. Say it with a name, a type, a smaller function or a"
+    " test, and leave the rest out. Only a fact that a later session needs and that no code can"
+    " show, such as how a provider behaves, goes in a rule file: the project's own one for that"
+    " topic in .claude/rules/, or a new one."
+)
 
 # The tools that check the code, whose docs a stop sends the agent to first.
 CHECKERS = ("ruff", "basedpyright", "bandit", "pytest", "jscpd")

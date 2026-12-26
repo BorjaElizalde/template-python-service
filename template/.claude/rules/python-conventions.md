@@ -15,9 +15,6 @@ paths:
   behaviour). Never guard what our own code guarantees: input a model has validated, a value the
   database forbids, data another of our services always produces. The same goes for an `if` that
   checks for such a case, like a zero or an empty dataframe our own code never passes
-- Every except outside `tests/` says why it earns its keep in a one-line comment, on the except
-  line or directly above or below it: the failure that can really happen there and why handling
-  it beats the boundary. If no such sentence holds, remove the except
 
 ## Logging
 - Boundary-only logging: log at the boundaries and in exception handlers. Not inside business
@@ -29,18 +26,20 @@ paths:
 - Use async log methods (`await log.ainfo()`, `await log.aerror()`) in async code, sync methods in
   sync code
 
-## Docstrings
+## Docstrings and comments
 - Outside-facing docstrings, for a reader outside the code, such as a CLI command's `--help`:
   write them for that reader, in one to three sentences: what it does for them, what to send, what
   comes back, and which errors come back. No internals (tables, sessions, transactions, internal
   steps, other modules, history)
-- Internal code has no docstring: no module, class, function, method or test. It has no comment
-  directly above a `def`, a `class` or its decorators either, except a skipped check and its
-  reason: such a comment is a docstring in all but name
-- What the code can't show, such as a contract callers must respect, goes in a one-line comment in
-  the body, beside the line it is about
-- Remove an old internal docstring when an edit changes it or moves it to another file, and leave
-  the others. A body left empty gets `pass`, or `...` in a Protocol or abstract stub
+- Internal code has no docstring: no module, class, function, method or test
+- A Python file, a test included, has no comment except a tool's directive, such as `# noqa`, and
+  the reason for a skipped check
+- Say the rest with a name, a type, a smaller function or a test, or leave it out. Only a fact
+  that a later session needs and that no code can show, such as how a provider behaves, goes in
+  a rule file: the project's own one for that topic in `.claude/rules/`, or a new one
+- The practices hook stops each new or changed internal docstring and comment. Remove an old one
+  when an edit changes it, makes it false or moves it to another file, and leave the others. A
+  body left empty gets `pass`, or `...` in a Protocol or abstract stub
 - No docstring lists parameters, return values or exceptions (`Args:`, `Returns:`, `Raises:`,
   `:param`): the signature and its types already say that
 

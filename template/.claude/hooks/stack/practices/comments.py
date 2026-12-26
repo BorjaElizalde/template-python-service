@@ -2,7 +2,8 @@
 import re
 from collections.abc import Iterator
 
-from practice import Edit, Finding, and_more, short
+from practice import SAY_IT_IN_CODE, Edit, Finding, and_more, short
+from skipped_checks import skipped_check_lines
 from source import PythonFile, line_comment, plain_comment
 
 # Version-bound only where the word alone has ordinary uses ("since the lock is held").
@@ -24,18 +25,26 @@ DURABILITY = (
 
 def in_python(edit: Edit, new: PythonFile, old: PythonFile | None) -> Iterator[Finding]:
     before: set[str] = set(old.comments.values()) if old else set()
-    added = [new.comments[at] for at in sorted(edit.added_at & new.comments.keys())]
-    yield from remind([comment for comment in added if comment not in before])
+    judged = sorted((edit.added_at & new.comments.keys()) - skipped_check_lines(edit.new, new))
+    added = [new.comments[at] for at in judged if new.comments[at] not in before]
+    if not added:
+        return
+    bullets = "\n".join(f"- `{short(comment)}`" for comment in added)
+    text = (
+        "Stopped by the practices hook, comment rule (Docstrings and comments in .claude/rules/)."
+        " This edit adds or changes a comment in Python code that is not the reason for a skipped"
+        f" check:\n{bullets}\n{SAY_IT_IN_CODE} The reason for a skipped check goes after its"
+        " directive, or on the lines directly above it."
+    )
+    yield Finding("stop", text)
 
 
 def in_text(edit: Edit) -> Iterator[Finding]:
     before = {line_comment(line) for line in edit.old}
     added = [line_comment(edit.new[at]) for at in sorted(edit.added_at)]
-    yield from remind([comment for comment in added if comment and comment not in before])
-
-
-def remind(comments: list[str]) -> Iterator[Finding]:
-    prose = [comment for comment in comments if plain_comment(comment)]
+    prose = [
+        comment for comment in added if comment and comment not in before and plain_comment(comment)
+    ]
     if not prose:
         return
     history = next((found.group() for comment in prose if (found := HISTORY.search(comment))), None)

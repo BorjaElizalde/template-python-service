@@ -10,7 +10,6 @@ from guard import (
     SILENT,
     STOP,
     TOOL,
-    TRIED,
     answer,
     cases,
     edit_call,
@@ -222,96 +221,6 @@ def test_moved_text_stops_only_when_it_becomes_a_docstring(want: str, old: str, 
 
 
 @pytest.mark.parametrize(
-    ("rel", "above", "below"),
-    cases(
-        ("above a function", APP, "", "def f():"),
-        ("above a class", APP, "", "class Plan:"),
-        ("above a decorator", APP, "", "@cache\ndef f():"),
-        ("between a decorator and its function", APP, "@cache\n", "def f():"),
-        (
-            "below the decorator of a class's first method",
-            APP,
-            "class Plan:\n    @property\n",
-            "    def f(self):",
-        ),
-        ("above a helper beside the endpoints", ROUTER, "", "def _offer(load: Load) -> Offer:"),
-        ("above a test", IN_TESTS, "", "def test_x():"),
-    ),
-)
-def test_a_comment_above_an_internal_definition_stops(rel: str, above: str, below: str) -> None:
-    commented = f"# Callers must hold the user lock.\n{below}"
-    assert answer(edit_call(rel, below, commented, f"{above}{below}\n        pass")) == STOP
-
-
-@pytest.mark.parametrize(
-    "comment",
-    cases(
-        ("a backtick", "# `rows` must be sorted by time."),
-        ("two backticks", "# ``rows`` must be sorted by time."),
-        ("a quote", '# "rows" must be sorted by time.'),
-        ("a bracket", "# (Callers hold the user lock.)"),
-    ),
-)
-def test_a_comment_above_that_starts_with_a_mark_stops(comment: str) -> None:
-    assert answer(edit_call(APP, "def f():", f"{comment}\ndef f():", "def f():\n    pass")) == STOP
-
-
-@pytest.mark.parametrize(
-    ("rel", "old", "new"),
-    cases(
-        ("above an endpoint", ROUTER, GET_ME, f"# The provider retries for a day.\n{GET_ME}"),
-        (
-            "first in the body",
-            APP,
-            "def f():",
-            "def f():\n    # Callers must hold the user lock.",
-        ),
-        (
-            "first in the body of a class that starts with a method",
-            APP,
-            "class Plan:\n    def f(self):",
-            "class Plan:\n    # One per user: the provider refuses a second.\n    def f(self):",
-        ),
-        (
-            "apart from the function below it",
-            APP,
-            "x = 1\n\ndef f():",
-            "x = 1\n# The provider pads amounts.\n\ndef f():",
-        ),
-        (
-            "the reason of a skipped check",
-            APP,
-            "def f(a):",
-            f"# The provider passes one argument. {TRIED}\ndef f(a):  # noqa: ARG001",
-        ),
-        (
-            "the reason of a copy that jscpd skips",
-            APP,
-            "def f():",
-            f"# Each provider changes alone. {TRIED}\n# jscpd:ignore-start\ndef f():",
-        ),
-    ),
-)
-def test_a_comment_where_the_rule_allows_it_reminds(rel: str, old: str, new: str) -> None:
-    assert answer(edit_call(rel, old, new, f"{old}\n        pass")) == REMIND
-
-
-@pytest.mark.parametrize(
-    ("old", "new"),
-    cases(
-        ("a cell marker", "def f():", "# %%\ndef f():"),
-        (
-            "an old comment above a function whose signature changes",
-            "# The provider pads amounts.\ndef f():",
-            "# The provider pads amounts.\ndef f(x):",
-        ),
-    ),
-)
-def test_no_new_prose_above_a_function_is_silent(old: str, new: str) -> None:
-    assert answer(edit_call(APP, old, new, f"{old}\n    pass")) == SILENT
-
-
-@pytest.mark.parametrize(
     ("want", "rel", "content"),
     cases(
         ("module docstring, new file", STOP, APP, '"""Service helpers."""\nimport os\n'),
@@ -414,7 +323,7 @@ def test_an_f_string_or_bytes_under_a_def_line_is_silent(header: str, string: st
         ),
         (
             "no part: an endpoint's docstring is internal",
-            "Internal code has neither",
+            "no reader outside the code sees",
             NO_PART,
             ROUTER,
             GET_ME,
