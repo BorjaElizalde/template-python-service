@@ -57,7 +57,7 @@ def test_an_internal_function_docstring_in_any_form_stops(docstring: str) -> Non
             "migration function docstring",
             MIGRATION,
             "def upgrade() -> None:",
-            '    """Upgrade schema."""',
+            '    """Add the price table."""',
         ),
         ("Args: on a function", APP, "def f(x):", ARGS),
         ("decorated function", APP, "@cache\ndef f():", '    """Do the thing."""'),
