@@ -74,6 +74,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("price")
 '''
+MIGRATION_DOCSTRING = '"""add x\n\nRevision ID: a1\n"""\n'
 OWN_HOOK = (
     "      - id: no-forbidden\n        name: no forbidden word\n        entry: forbidden\n"
     "        language: pygrep\n        types: [python]\n"
@@ -132,6 +133,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_copies_of_the_newest_release(subtests, tmp_path, agentic, versions, two_layers, project)
     check_an_update_across_releases(subtests, tmp_path, agentic, versions, project)
     check_the_rendered_harness(subtests, project)
+    check_the_practices_hook(subtests, tmp_path, project)
     check_the_format_hook(subtests, tmp_path, project)
     check_a_copy_for_each_parts_answer(subtests, tmp_path, versions, project)
     check_a_new_projects_gate(subtests, tmp_path, project)
@@ -342,6 +344,20 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         assert [rule for rule, text in rules_texts if "{%" in text] == []
 
 
+def check_the_practices_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
+    # The hook judges only the lines a file gains, and only in a repository: hence an empty one.
+    empty = out / "empty"
+    git(out, "init", "-q", empty)
+    with subtests.test("the practices hook stops no file a project gets outside .claude/"):
+        stopped = [
+            file
+            for file, text in text_files(project)
+            if ".claude" not in file.parts
+            and decision_on_a_new_file(project, empty / file, text) == "deny"
+        ]
+        assert stopped == []
+
+
 def check_the_format_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
     places = out / "format"
     hook = format_hook_in_a_throwaway_project(places, project)
@@ -412,7 +428,8 @@ def check_a_copy_for_each_parts_answer(
             assert rules_it_names_but_lacks(copy) == []
             assert files_with_jinja(copy) == []
             want = "none" if "database" in parts else "deny"
-            assert decision_on_a_migration_docstring(copy) == want
+            migration = copy / "database/versions/a1_add_x.py"
+            assert decision_on_a_new_file(copy, migration, MIGRATION_DOCSTRING) == want
     with subtests.test(
         msg=(
             "an update that changes the parts adds the files of the part added and deletes those"
@@ -975,24 +992,13 @@ def files_with_jinja(project: Path) -> list[Path]:
     return [path for path, text in text_files(project) if jinja.search(text)]
 
 
-def decision_on_a_migration_docstring(project: Path) -> str:
+def decision_on_a_new_file(project: Path, file: Path, content: str) -> str:
     settings = cast(Settings, json.loads((project / ".claude/settings.json").read_text()))
     hooks = (hook for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
     (guard,) = (hook["command"] for hook in hooks if "practices/guard.sh" in hook["command"])
-    write = {
-        "tool_input": {
-            "file_path": str(project / "database/versions/a1_add_x.py"),
-            "content": '"""add x\n\nRevision ID: a1\n"""\n',
-        }
-    }
-    answer = subprocess.run(
-        ["sh", "-c", guard],
-        input=json.dumps(write),
-        stdout=subprocess.PIPE,
-        text=True,
-        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
-        check=False,
-    ).stdout
+    write = {"tool_input": {"file_path": str(file), "content": content}}
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+    answer = run("sh", "-c", guard, env=env, stdin=json.dumps(write))
     if not answer.strip():
         return "none"
     decision = cast(HookAnswer, json.loads(answer)).get("hookSpecificOutput", Decision())
