@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 from practice import SAY_IT_IN_CODE, Edit, Finding, and_more, short
 from skipped_checks import skipped_check_lines
-from source import PythonFile, line_comment, plain_comment
+from source import PythonFile, line_comment, plain_comment, text_comments
 
 # Version-bound only where the word alone has ordinary uses ("since the lock is held").
 HISTORY = re.compile(
@@ -24,7 +24,7 @@ DURABILITY = (
 
 
 def in_python(edit: Edit, new: PythonFile, old: PythonFile | None) -> Iterator[Finding]:
-    before: set[str] = set(old.comments.values()) if old else set()
+    before = set((old.comments if old else text_comments(edit.old)).values())
     judged = sorted((edit.added_at & new.comments.keys()) - skipped_check_lines(edit.new, new))
     added = [new.comments[at] for at in judged if new.comments[at] not in before]
     if not added:

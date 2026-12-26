@@ -5,6 +5,9 @@ FIRST_CONFLICT = "<<<<<<< HEAD\nx = 1  # noqa\n=======\nx = 2  # noqa\n>>>>>>> b
 LAST_CONFLICT = "<<<<<<< HEAD\ny = 1\n=======\ny = 2\n>>>>>>> branch\n"
 TWO_CONFLICTS = FIRST_CONFLICT + LAST_CONFLICT
 ONE_CONFLICT = "x = 2  # noqa\n" + LAST_CONFLICT
+COMMENTED_CONFLICT = (
+    "<<<<<<< HEAD\nrun(1)  # one hour\n=======\nrun(2)  # one hour\n>>>>>>> branch\n"
+)
 AS_ALEMBIC_WRITES_IT = '''"""add a price
 
 Revision ID: eae898073800
@@ -71,6 +74,13 @@ def test_a_new_file_that_does_not_parse_is_silent(content: str) -> None:
             LAST_CONFLICT,
             "y = 3  # the provider pads amounts\n",
             ONE_CONFLICT,
+        ),
+        (
+            "a conflict resolved with a new line that keeps the comment of both sides",
+            SILENT,
+            COMMENTED_CONFLICT,
+            "run(3)  # one hour\n",
+            COMMENTED_CONFLICT,
         ),
     ),
 )
