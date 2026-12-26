@@ -1,7 +1,7 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
 _commit: '20261213.1'
 _src_path: https://github.com/BorjaElizalde/template-agentic.git
-agent_merges: false
+agent_merges: true
 deploy_workflow: Build
 gate_paths_ignore: {}
 issues_repo: BorjaElizalde/template-python-service

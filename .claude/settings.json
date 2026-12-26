@@ -27,6 +27,7 @@
       "Bash(gh pr edit:*)",
       "Bash(gh pr status:*)",
       "Bash(gh pr ready:*)",
+      "Bash(gh pr merge:*)",
       "Bash(gh issue create:*)",
       "Bash(gh issue list:*)",
       "Bash(gh issue view:*)",
