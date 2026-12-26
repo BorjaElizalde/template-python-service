@@ -33,8 +33,9 @@ def in_python(edit: Edit, new: PythonFile, old: PythonFile | None) -> Iterator[F
     text = (
         "Stopped by the practices hook, comment rule (Docstrings and comments in .claude/rules/)."
         " This edit adds or changes a comment in Python code that is not the reason for a skipped"
-        f" check:\n{bullets}\n{SAY_IT_IN_CODE} The reason for a skipped check goes after its"
-        " directive, or on the lines directly above it."
+        f" check:\n{bullets}\n{SAY_IT_IN_CODE} The reason for a skipped check stays, in the form"
+        " that the skipped-checks rule gives: on the lines directly above its directive, or after"
+        " it where the tool reads one there."
     )
     yield Finding("stop", text)
 

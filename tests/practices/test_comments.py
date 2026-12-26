@@ -71,6 +71,16 @@ CFG = "configs/default/api.yaml"
             f"# The provider pads amounts. {TRIED}\nx = 1",
         ),
         (
+            "comment above a skipped check that has its own reason",
+            "x = c()",
+            f"# The provider pads amounts.\nx = c()  # noqa: F821 the stub lacks c. {TRIED}",
+        ),
+        (
+            "comment above a pytest skip that has its own reason",
+            "pytest.skip()",
+            f'# Two providers.\npytest.skip("no fork on Windows")  # {TRIED}',
+        ),
+        (
             "reason apart from its skipped check",
             "x = c()",
             f"# The stub lacks c. {TRIED}\n\nx = c()  # noqa: F821 the stub lacks c. {TRIED}",

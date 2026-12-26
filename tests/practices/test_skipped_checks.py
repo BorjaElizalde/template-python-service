@@ -348,7 +348,9 @@ def test_a_module_mark_that_lets_warnings_pass_stops(new: str) -> None:
         (
             "reason added above an old skipped check",
             SILENT,
-            edit_call(APP, "x = c()  # noqa: F821", "# The stub lacks c.\nx = c()  # noqa: F821"),
+            edit_call(
+                APP, "x = c()  # noqa: F821", f"# The stub lacks c. {TRIED}\nx = c()  # noqa: F821"
+            ),
         ),
         (
             "Write keeping an old bare noqa",

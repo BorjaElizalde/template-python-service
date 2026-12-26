@@ -44,11 +44,12 @@ def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
 def skipped_check_lines(lines: list[str], file: PythonFile) -> set[int]:
     directives = (range(at, at + 1) for at in file.comments if DIRECTIVE.match(file.comments[at]))
     calls = (skip.lines for skip in pytest_skips(file.tree))
-    return {
-        at
-        for skipped in (*directives, *calls)
-        for at in (*comment_block_above(lines, skipped.start, file.comments), *skipped)
-    }
+    found: set[int] = set()
+    for skipped in (*directives, *calls):
+        found.update(skipped)
+        if reason_form(comments_above(lines, skipped.start, file.comments)):
+            found.update(comment_block_above(lines, skipped.start, file.comments))
+    return found
 
 
 def comment_skips(edit: Edit, file: PythonFile) -> Iterator[tuple[int, str]]:
