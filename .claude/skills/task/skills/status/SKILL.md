@@ -17,11 +17,18 @@ allowed-tools: Bash(bash:*)
    - idle, PR draft, and its last message says that the draft waits for the owner's word: the
      owner gives it to you. Pass on with SendMessage what the owner tells you, as the owner's, and
      never send the session back to work without it. 💬
+   - PR closed: read in the PR and the issue why it was closed. Close the issue when its work is not
+     wanted any more, or send the session back to work when it is. When neither says why, the owner
+     decides. 💬
    - idle or busy, PR open and checks passed: review the PR; the owner merges it. 🟢
    - checks failed: send the session back to work with SendMessage, saying what failed.
    - idle or busy, PR open, gate not run, and every file the PR changes
      (`gh pr diff <n> --name-only`) is on the `Gate` workflow's `paths-ignore` list: no gate runs
      on this PR. Review it; the owner merges it. 🟢
+   - idle or busy, PR open, gate not run, and `gh pr checks <n> --json name,bucket` gives the `gate`
+     check the bucket `cancel`: the gate stopped, and no new run took its place. A gate that runs
+     past its time limit does this. Send the session back with SendMessage to find out why, and to
+     fix it.
    - idle or busy, PR open and gate not run: send the session back with SendMessage to mark the PR
      draft, then ready, which starts the gate on its head.
    - idle, PR draft: its review steps have not ended, and it marks the PR ready when they do.

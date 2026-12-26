@@ -11,8 +11,12 @@ def parent($label):
   select($label != "" and all(.labels[]; .name != $label) and .subIssuesSummary.total > 0)
   | "a parent: start its sub-issues";
 
+def holds: "blocked by " + blockers, "parked: " + parked;
+
 def issue_holds($label):
-  "issue \(.number) is " + (parent($label), "blocked by " + blockers, "parked: " + parked);
+  "issue \(.number) is " + (parent($label), holds);
+
+def task_hold: [holds] | select(. != []) | join("; ");
 
 # A sub-issue of a listed issue is a piece of that issue's stack, which the issue's task builds.
 def backlog_lines($tasks):
@@ -30,17 +34,25 @@ def merge($other): reduce ($other | to_entries[]) as {key: $key, value: $value} 
 
 def pr_line:
   if length == 0 then "no PR" else .[0]
-  | "PR #\(.number) \(if .isDraft then "draft" else .state | ascii_downcase end), \(checks::verdict)"
+  | "PR #\(.number) \(if .state == "OPEN" and .isDraft then "draft" else .state | ascii_downcase end), \(checks::verdict)"
   end;
+
+# While $hold keeps the PR from merging, it may lack develop's newest commits.
+def pr_outcome($hold):
+  if .state != "OPEN" then .state | ascii_downcase
+  elif $hold == "" then checks::verdict
+  elif del(.statusCheckRollup[]? | select(checks::up_to_date)) | checks::verdict == "checks failed" then "checks failed"
+  else "on hold" end;
 
 # The marks, in the order the bar and the table list them: a PR ready for the owner to merge, a
 # session that waits for the owner's answer, a task stalled, whose next move is the main session's,
-# and a task running.
-def rank: {"🟢": 0, "💬": 1, "🛑": 2, "⏳": 3}[.mark];
-def legend: "🟢 PR ready to merge · 💬 your answer · 🛑 stalled · ⏳ running";
+# a task running, and a task on hold until what its issue waits for is over.
+def rank: {"🟢": 0, "💬": 1, "🛑": 2, "⏳": 3, "💤": 4}[.mark];
+def legend: "🟢 PR ready to merge · 💬 your answer · 🛑 stalled · ⏳ running · 💤 on hold";
 
 def tasks: sort_by(rank, .issue);
-def need: map(select(.mark != "⏳")) | length;
+def need: map(select(.mark | IN("⏳", "💤") | not)) | length;
+def running: map(select(.mark == "⏳")) | length;
 def number_with(one; many): "\(.) \(if . == 1 then one else many end)";
 
 def bar:
@@ -57,6 +69,6 @@ def table: (map(.name | length) | max + 2) as $names
 
 def reply:
   tasks | need as $need
-  | if $need == 0 then "Nothing needs you. \(length | number_with("task is"; "tasks are")) running."
+  | if $need == 0 then "Nothing needs you. \(running | number_with("task is"; "tasks are")) running."
     else "\($need | number_with("thing needs"; "things need")) you." end,
     (select(. != []) | "", table, "", legend);
