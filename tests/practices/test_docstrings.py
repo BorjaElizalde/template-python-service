@@ -61,6 +61,19 @@ def test_an_internal_function_docstring_in_any_form_stops(docstring: str) -> Non
         ),
         ("Args: on a function", APP, "def f(x):", ARGS),
         ("decorated function", APP, "@cache\ndef f():", '    """Do the thing."""'),
+        ("attribute docstring", APP, "class Fee:\n    x: int", '    """The amount in cents."""'),
+        (
+            "string in the middle of a body",
+            APP,
+            "def f():\n    x = 1",
+            '    """Callers must hold the user lock."""\n    return x',
+        ),
+        (
+            "string above a function",
+            APP,
+            "x = 1",
+            '"""Callers must hold the user lock."""\ndef f(): ...',
+        ),
         (
             "helper beside the endpoints",
             ROUTER,

@@ -148,7 +148,7 @@ def pytest_skips(tree: ast.Module) -> Iterator[PytestSkip]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = dotted(node.func)
-            if name in SKIP_MARKS:
+            if name in (*SKIP_MARKS, "pytest.importorskip"):
                 yield PytestSkip(node, MARK_FORM, reason=text_of(keyword(node, "reason")))
             elif name == "pytest.skip":
                 reason = node.args[0] if node.args else keyword(node, "reason")

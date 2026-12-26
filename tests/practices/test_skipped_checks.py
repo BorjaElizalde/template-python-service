@@ -243,6 +243,12 @@ def test_a_mark_on_a_test(want: str, decorator: str) -> None:
     ("want", "body"),
     cases(
         ("pytest.skip()", STOP, "    pytest.skip()"),
+        ("pytest.importorskip, no reason", STOP, '    pytest.importorskip("torch")'),
+        (
+            "pytest.importorskip + reason + Tried comment",
+            SILENT,
+            f'    pytest.importorskip("torch", reason="CI has no GPU build")  # {TRIED}',
+        ),
         (
             "pytest.skip reason, no Tried",
             STOP,

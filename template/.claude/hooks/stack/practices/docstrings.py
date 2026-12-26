@@ -33,13 +33,18 @@ def check(edit: Edit, file: PythonFile, stack: Stack) -> Iterator[Finding]:
     ]
     if migration(edit.rel, stack) and file.tree in documented:
         documented.remove(file.tree)
-    if not documented:
-        return
     readers = [outside_reader(node, edit.rel, stack) for node in documented]
     lines = [first_line(edit, node) for node in documented]
-    if None in readers:
-        internal = [line for line, reader in zip(lines, readers, strict=True) if reader is None]
-        yield internal_stop(internal)
+    internal = [line for line, reader in zip(lines, readers, strict=True) if reader is None]
+    loose = [
+        edit.new[string.lineno - 1]
+        for string in loose_strings(file.tree)
+        if adds_lines(edit, string)
+    ]
+    if internal or loose:
+        yield internal_stop([*internal, *loose])
+        return
+    if not documented:
         return
     with_args = mcp_tool(edit.rel, stack) and any(args_section(node) for node in documented)
     yield outside_remind(readers[0], lines, stack, with_args=with_args)
@@ -77,10 +82,25 @@ def api_reader(rel: str, stack: Stack) -> str | None:
 
 
 def adds_docstring(edit: Edit, node: Documentable) -> bool:
-    if ast.get_docstring(node, clean=False) is None:
-        return False
-    docstring = node.body[0]
-    lines = range(docstring.lineno - 1, docstring.end_lineno or docstring.lineno)
+    return ast.get_docstring(node, clean=False) is not None and adds_lines(edit, node.body[0])
+
+
+def loose_strings(tree: ast.Module) -> list[ast.Expr]:
+    first_statements = {
+        node.body[0] for node in ast.walk(tree) if isinstance(node, Documentable) and node.body
+    }
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        and node not in first_statements
+    ]
+
+
+def adds_lines(edit: Edit, statement: ast.stmt) -> bool:
+    lines = range(statement.lineno - 1, statement.end_lineno or statement.lineno)
     return not edit.added_at.isdisjoint(lines)
 
 
@@ -98,9 +118,10 @@ def internal_stop(lines: list[str]) -> Finding:
     bullets = "\n".join(f"- `{short(line)}`" for line in lines)
     text = (
         "Stopped by the practices hook, docstring rule (Docstrings and comments in .claude/rules/)."
-        " This edit adds or changes a docstring that no reader outside the code sees:\n"
-        f"{bullets}\n{SAY_IT_IN_CODE} Don't turn it into a comment: this hook stops that too. A"
-        " body left empty gets `pass`, or `...` in a Protocol or abstract stub."
+        " This edit adds or changes a docstring that no reader outside the code sees, or a string"
+        f" that stands alone like one:\n{bullets}\n{SAY_IT_IN_CODE} Don't turn it into a comment or"
+        " another string: this hook stops those too. A body left empty gets `pass`, or `...` in a"
+        " Protocol or abstract stub."
     )
     return Finding("stop", text)
 
