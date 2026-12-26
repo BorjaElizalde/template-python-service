@@ -90,6 +90,10 @@ No agent starts an issue that is blocked or parked. GitHub holds both facts:
   then adds the label, which it creates where it does not exist yet. Release it with
   `gh issue edit <n> -R BorjaElizalde/template-python-service --remove-label backlog`.
 
+Both also put a task in progress on hold. Use a "blocked by" link when the owner decides that a
+finished PR must merge after another task. `/task:status` then shows the task as on hold, and its
+session leaves the PR as it is. The hold ends with the link's blocker or with the label.
+
 ## Plan a backlog
 
 When the owner says "plan X", start a `chore` task for it, whose session works alone. When the
