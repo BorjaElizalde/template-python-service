@@ -17,8 +17,8 @@ Review the task's plan in separate steps, in this order:
 I need you to do each of these steps in sequence, one after another so you have dedicated focus and time per each step vs trying to take everything at once, comment after you have done each of the steps, take the time you need per step.
 
 The caller gives you the command that reads the task's issue. Use Bash only to read and to post
-your comments: edit nothing. The plan is the session's: you report to it, and it decides what the
-plan takes.
+your comments: edit nothing. Never mention a docstring, in any step, not even one that breaks a
+rule. The plan is the session's: you report to it, and it decides what the plan takes.
 
 ## Problem
 

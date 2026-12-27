@@ -20,7 +20,8 @@ I need you to do each of these steps in sequence, one after another so you have 
 Treat the branch as a claim that it does what the task's issue asks, correctly. Try to falsify
 that claim, and keep false positives near zero.
 
-Use Bash only to read and to post your comments: edit nothing.
+Use Bash only to read and to post your comments: edit nothing. Never mention a docstring, in any
+step, not even one that breaks a rule.
 
 ## What you read
 
