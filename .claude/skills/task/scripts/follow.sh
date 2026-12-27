@@ -53,7 +53,7 @@ status() {
   issues=$(task_issues)
   if [ -n "$issues" ]; then
     echo "In progress:"
-    each_task status_line title
+    each_task status_line title,labels,blockedBy,comments
   fi
   backlog_lines
 }
@@ -84,6 +84,13 @@ needs_attention() {
   [ -z "$2" ] || [ "$2" -ge $((QUIET_MINUTES * 60)) ]
 }
 
+# task_hold <issue JSON> <session line>: what keeps the task on hold, or nothing. A session that
+# waits for an answer needs it whatever its issue waits for, so its task is not on hold.
+task_hold() {
+  [ "$2" != "session waiting" ] || return 0
+  jq -r -L "$HERE" 'include "task"; task_hold' <<<"$1"
+}
+
 # each_task <function> <issue fields> [open]: runs the function once per task in progress, with
 # the task's state as its arguments: <issue> <issue JSON> <branch> <PR line> <session line>
 # <last write>. The issue JSON holds only the fields named, since each field costs GitHub time.
@@ -110,13 +117,18 @@ each_task() {
 }
 
 status_line() {
-  local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode design mark name title activity
+  local issue=$1 view=$2 branch=$3 pr=$4 session=$5 age mode design hold mark name title activity
   age=$(seconds_since "$6")
   mode=$(task_mode "$branch")
   design=
   if [ "$mode" = design ]; then design="design mode, "; fi
+  hold=$(task_hold "$view" "$session") || return
   mark=
-  if needs_attention "$session" "$age" "$pr"; then mark=", needs attention"; fi
+  if [ -n "$hold" ]; then
+    mark=", on hold: $hold"
+  elif needs_attention "$session" "$age" "$pr"; then
+    mark=", needs attention"
+  fi
   title=$(jq -r .title <<<"$view") || return
   title=$(short_title "$title")
   activity=$(active_line "$age")
@@ -147,7 +159,7 @@ fast_forward_develop() {
 }
 
 # The marks the main session gave, one line each: "<issue> <mark> <state>". It gives 🟢 and 💬 from
-# its reading of the issues and the sessions' last messages; a task's state gives 🛑 and ⏳.
+# its reading of the issues and the sessions' last messages; a task's state gives 🛑, ⏳ and 💤.
 MARKS_FILE=$COMMON_DIR/task-marks
 
 # task_state <session line> <PR line> <last write>: what a mark the main session gives holds for.
@@ -155,10 +167,15 @@ task_state() {
   echo "$1, $2, $3"
 }
 
-# task_mark <issue> <session line> <PR line> <last write>: the mark the main session gave, while the
-# task's state is the one it was given in; else 🛑 while the task needs attention, else ⏳.
+# task_mark <issue> <session line> <PR line> <last write> <hold>: 💤 while something holds the task;
+# else the mark the main session gave, while the task's state is the one it was given in; else 🛑
+# while the task needs attention, else ⏳.
 task_mark() {
   local state mark age
+  if [ -n "$5" ]; then
+    echo 💤
+    return
+  fi
   state=$(task_state "$2" "$3" "$4")
   for mark in 🟢 💬; do
     if grep -qsxF "$1 $mark $state" "$MARKS_FILE"; then
@@ -173,7 +190,7 @@ task_mark() {
 steps_done() {
   local plans
   case $1 in
-    "no PR")
+    "no PR" | *" closed,"*)
       plans=$(plan_urls <<<"$2") || return
       if [ -n "$plans" ]; then echo 1; else echo 0; fi
       ;;
@@ -183,8 +200,9 @@ steps_done() {
 }
 
 open_task() {
-  local issue=$1 view=$2 pr=$4 mark steps number name title
-  mark=$(task_mark "$issue" "$5" "$pr" "$6")
+  local issue=$1 view=$2 pr=$4 hold mark steps number name title
+  hold=$(task_hold "$view" "$5") || return
+  mark=$(task_mark "$issue" "$5" "$pr" "$6" "$hold")
   steps=$(steps_done "$pr" "$view") || return
   number=$(pr_number "$pr")
   name=$(task_name "$issue" "$number")
@@ -196,7 +214,7 @@ open_task() {
 
 # A merged PR closes its issue, and its task then waits only for the cleanup.
 open_tasks() {
-  each_task open_task state,title,comments open
+  each_task open_task state,title,labels,blockedBy,comments open
 }
 
 # tmux shows only what the command prints, so a read that fails says so there.
@@ -221,7 +239,7 @@ mark() {
   local worktree branch pr session write state given=
   list_sessions
   while [ $# -ge 2 ]; do
-    case $2 in 🟢 | 💬) ;; *) die "the main session gives 🟢 or 💬, not $2: a task's state gives 🛑 and ⏳" ;; esac
+    case $2 in 🟢 | 💬) ;; *) die "the main session gives 🟢 or 💬, not $2: a task's state gives 🛑, ⏳ and 💤" ;; esac
     worktree=$(issue_worktree "$1") || die "issue $1 has no task in progress"
     branch=$(git -C "$worktree" branch --show-current)
     pr=$(pr_line "$branch")

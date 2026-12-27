@@ -1,6 +1,6 @@
 ---
 name: gate
-description: Use when full validation (`make gate`) is required or a current-session green gate may still apply.
+description: Use when full validation (`make gate`, and the practice checks on what the branch changes) is required or a current-session green gate may still apply.
 ---
 
 ## Gate
