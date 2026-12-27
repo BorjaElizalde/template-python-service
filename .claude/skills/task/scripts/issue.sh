@@ -53,4 +53,14 @@ on_issue_create() {
   for issue in $issues; do
     label "$issue"
   done
+  [ -z "$issues" ] || say_label_given "${issues//$'\n'/ }"
+}
+
+# say_label_given <issue numbers>: Claude Code reads a hook's output only as one JSON object, so one
+# message names every issue.
+say_label_given() {
+  local message="The label $REPO_LABEL is now on what you created: $1. Only the $REPO_LABEL repository lists and starts an issue with that label."
+  message+=" When the work of an issue is not that repository's alone, take the label off: gh issue edit $1 -R $ISSUES_REPO --remove-label $REPO_LABEL."
+  message+=" The issue is then the parent repository's, whose task covers every repository."
+  jq -n --arg message "$message" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $message}}'
 }
