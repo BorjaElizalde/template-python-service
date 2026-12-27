@@ -13,7 +13,7 @@ METHODS = frozenset([*LEVELS, *(f"a{level}" for level in LEVELS)])
 def check(edit: Edit, file: PythonFile) -> Iterator[Finding]:
     if edit.rel.startswith("tests/"):
         return
-    added = added_code(edit, log_calls(file.tree))
+    added = added_code(edit, (call.lineno for call in log_calls(file.tree)))
     if not added:
         return
     text = (
