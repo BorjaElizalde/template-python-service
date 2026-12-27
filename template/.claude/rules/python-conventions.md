@@ -20,13 +20,14 @@ paths:
   it beats the boundary. If no such sentence holds, remove the except
 
 ## JSON from outside
-- JSON from outside the code, such as a web answer, goes straight into a Pydantic model that
-  declares only the fields the code reads: `Order.model_validate(response.json())`. Nothing else
-  reports a field name that the code spells wrong, or a field that the provider leaves out. An
-  answer from another of our services takes a model too: it guards nothing, it gives the data a type
-- The practices hook stops a new `.json()` outside `tests/` that stands in no validator. It cannot
-  see JSON read another way, such as `json.loads(response.text)`, or a client library that returns
-  plain dicts. The rule holds there too
+- Outside `tests/`, JSON from another system, such as a web answer, goes straight into a Pydantic
+  model that declares only the fields the code reads: `Order.model_validate(response.json())`.
+  Nothing else reports a field name that the code spells wrong, or a field that the provider leaves
+  out. An answer from another of our services takes a model too: it guards nothing, it gives the
+  data a type
+- The practices hook stops a new `.json()` that stands in no validator. It cannot see JSON read
+  another way, such as `json.loads(response.text)`, or a client library that returns plain dicts.
+  The rule holds there too
 
 ## Logging
 - Boundary-only logging: log at the boundaries and in exception handlers. Not inside business

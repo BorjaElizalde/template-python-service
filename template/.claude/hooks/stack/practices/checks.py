@@ -48,5 +48,5 @@ def python_findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
     yield from comments.in_python(edit, new, old)
     yield from excepts.check(edit, new)
     yield from logs.check(edit, new)
-    yield from unchecked_json.check(edit, new)
+    yield from unchecked_json.check(edit, new, old)
     yield from testing.check(edit, new, old, stack)

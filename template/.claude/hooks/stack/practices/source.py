@@ -72,9 +72,14 @@ def plain_comment(comment: str) -> bool:
     )
 
 
-def added_code(edit: Edit, linenos: Iterable[int]) -> list[str]:
+def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:
+    # The line of each node the edit adds, unless it only gave an old line a comment or took one.
     before = {without_comment(line) for line in edit.removed}
-    lines = [edit.new[lineno - 1] for lineno in sorted(linenos) if lineno - 1 in edit.added_at]
+    lines = [
+        edit.new[node.lineno - 1]
+        for node in sorted(nodes, key=lambda node: node.lineno)
+        if node.lineno - 1 in edit.added_at
+    ]
     return [line for line in lines if without_comment(line) not in before]
 
 
