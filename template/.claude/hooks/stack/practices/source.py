@@ -3,10 +3,7 @@ import ast
 import io
 import re
 import tokenize
-from collections.abc import Iterable
 from dataclasses import dataclass
-
-from practice import Edit
 
 # A comment that tells a tool something, rather than a reader.
 DIRECTIVE = re.compile(
@@ -70,17 +67,6 @@ def plain_comment(comment: str) -> bool:
     return re.match(r"#\s*[a-z0-9]", comment, re.IGNORECASE) is not None and not DIRECTIVE.match(
         comment
     )
-
-
-def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:
-    # The line of each node the edit adds, unless it only gave an old line a comment or took one.
-    before = {without_comment(line) for line in edit.removed}
-    lines = [
-        edit.new[node.lineno - 1]
-        for node in sorted(nodes, key=lambda node: node.lineno)
-        if node.lineno - 1 in edit.added_at
-    ]
-    return [line for line in lines if without_comment(line) not in before]
 
 
 def without_comment(line: str) -> str:

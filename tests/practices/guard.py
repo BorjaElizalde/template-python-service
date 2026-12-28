@@ -13,7 +13,6 @@ MIGRATION = "database/versions/abc123_add_x.py"
 ROUTER = "app/api/v1/routers/case.py"
 TOOL = "app/api/mcp/tools/case.py"
 IN_TESTS = "tests/unit/case.py"
-TEST_MODULE = "tests/unit/test_case.py"
 CONFTEST = "tests/conftest.py"
 
 # A reason in the form the rules give follows the why with one of these per alternative.
