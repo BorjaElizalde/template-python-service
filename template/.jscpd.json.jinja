@@ -2,10 +2,9 @@
   "//": [
     "From the python-service template: change the template, not this copy.",
     "The gate's jscpd settings: a block of Python written twice fails it.",
-    "jscpd keeps a copy when its last line minus its first is minLines or more, so 9 fails a",
-    "copy of 10 lines or more. It at times counts the blank lines after a copy too, which makes",
-    "the check stricter, never looser. Imports are left out: modules share them, and no fix",
-    "removes them.",
+    "minLines needs jscpd 5.4.4 or later: an older jscpd fails a copy only from minLines + 1",
+    "lines. jscpd at times counts the blank lines after a copy too, which makes the check",
+    "stricter, never looser. Imports are left out: modules share them, and no fix removes them.",
 {%- if 'database' in parts %}
     "Tests are left out, and so is database/, whose migrations keep their own copy of the code",
     "they run (the migration rules in .claude/rules/)."
@@ -14,7 +13,7 @@
 {%- endif %}
   ],
   "format": ["python"],
-  "minLines": 9,
+  "minLines": 10,
   "minTokens": 50,
   "ignore": [".venv/**", "tests/**"{% if 'database' in parts %}, "database/**"{% endif %}],
   "ignorePattern": ["(?m)^[ \\t]*(?:from[ \\t]+\\S+[ \\t]+)?import[ \\t]+(?:\\([^)]*\\)|.*)"],

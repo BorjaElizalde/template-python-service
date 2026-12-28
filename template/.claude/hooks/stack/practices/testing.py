@@ -7,8 +7,8 @@ from practice import Edit, Finding, Stack
 from source import PythonFile
 
 DATABASE_CHECK = (
-    ": a write reads the changed rows through `db_session`, a refused write shows nothing"
-    " changed, a read checks the response against the mock data"
+    ": a write reads the changed rows through `db_session`, a read checks the response against the"
+    " mock data"
 )
 
 
@@ -29,8 +29,8 @@ def check(edit: Edit, new: PythonFile, old: PythonFile | None, stack: Stack) -> 
     text = (
         f"Practices hook, test rule (in .claude/rules/). This edit adds a test: `{added[0]}`. Check"
         f" it follows the three steps: the case's data built{data}, the boundary called, then the"
-        f" check{check}. Never check how the code got there. Keep it only if no other test already"
-        " covers that case."
+        f" check{check}. Never check how the code got there. Keep it only if no existing test can"
+        " take the case, and see it fail without the code that handles the case."
     )
     yield Finding("remind", text)
 

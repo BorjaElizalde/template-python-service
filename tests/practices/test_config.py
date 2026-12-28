@@ -34,7 +34,7 @@ LINT_AND_GATE = (
 )
 DUPLICATION = "duplication:\n\tuv run jscpd .\n"
 PYTHON_MK = "python.mk"
-BANDIT = "\tuv run bandit -r . -x ./.venv -ll -ii"
+BANDIT = "\tuv run bandit $(addprefix --ini ,$(wildcard .bandit)) -x '' -ll -ii $(PYTHON_FILES)"
 GATE = "gate: lint-check typecheck security duplication test"
 SECURITY_AND_GATE = f"security:\n{BANDIT}\n\n{GATE}\n"
 
