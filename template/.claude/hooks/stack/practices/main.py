@@ -3,11 +3,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
-
-# The guard's JSON keeps the contract these TypedDicts state, and the guard always produces it.
-# Tried validating it, the rule's fix, but that guards what our own code already guarantees.
-# Tried pydantic, but -S keeps every installed package away from the checks.
-from typing import TypedDict, cast  # noqa: TID251
+from typing import TypedDict
 
 from checks import findings
 from practice import Edit, Stack
@@ -32,8 +28,8 @@ class Answers(TypedDict):
     parts: list[str]
 
 
-payload = cast(GuardEdit, json.load(sys.stdin))
-answers = cast(Answers, json.loads((Path(__file__).parent.parent / "stack.json").read_text()))
+payload: GuardEdit = json.load(sys.stdin)
+answers: Answers = json.loads((Path(__file__).parent.parent / "stack.json").read_text())
 edit = Edit(
     rel=payload["rel"],
     old=payload["old"],

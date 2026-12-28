@@ -60,6 +60,8 @@ paths:
   creating a parallel definition
 - Never write a `def` inside another function, except a test's fake that records into the test's
   own variables, such as a stand-in passed to `monkeypatch`
+- Outside `tests/`, JSON from another system goes straight into a Pydantic model that declares only
+  the fields the code reads
 
 ## Module Imports
 - Importing a module must not execute work: modules define and export, nothing runs
