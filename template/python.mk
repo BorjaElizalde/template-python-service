@@ -25,12 +25,11 @@ $(COMMIT_HOOK):
 
 claude: $(COMMIT_HOOK)
 
-# The files git holds or would add, of the kinds ruff reads, and that are on disk. ruff and jscpd
-# take them by name: in a folder it walks, each skips a file that a .gitignore or .ignore lists.
-# --force-exclude keeps ruff's excludes, such as notebooks, for a named file.
-PYTHON_FILES = $(wildcard $(shell git ls-files --cached --others --exclude-standard \
-  -- '*.py' '*.pyi' '*.ipynb'))
+# By name: in a folder it walks, each tool follows ignore rules of its own, not git's list.
+PYTHON_FILES = $(wildcard $(shell git -c core.quotePath=false ls-files --cached --others \
+  --exclude-standard -- '*.py' '*.pyi'))
 
+# Without --force-exclude, ruff reads a named file even when its settings exclude it.
 lint: ## Fix what ruff can fix, and format every file.
 	uv run ruff check --fix --force-exclude $(PYTHON_FILES)
 	uv run ruff format --force-exclude $(PYTHON_FILES)
@@ -40,10 +39,11 @@ lint-check: ## Check ruff's rules and the format, and change no file.
 	uv run ruff format --check --force-exclude $(PYTHON_FILES)
 
 typecheck: ## Check the types with basedpyright.
-	uv run basedpyright
+	uv run basedpyright $(PYTHON_FILES)
 
+# Named files skip bandit's search for .bandit, and its default excludes match any part of a path.
 security: ## Scan for security issues with bandit.
-	uv run bandit -r . -x ./.venv -ll -ii
+	uv run bandit $(addprefix --ini ,$(wildcard .bandit)) -x '' -ll -ii $(PYTHON_FILES)
 
 # jscpd reads .jscpd.json.
 duplication: ## Fail on a block of code written twice, with jscpd.

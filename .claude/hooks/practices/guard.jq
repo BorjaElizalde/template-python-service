@@ -1,5 +1,6 @@
 # From the agentic template: change the template, not this copy.
-# The jq programs of guard.sh: what one edit changes, and the answer to Claude Code.
+# The jq programs of guard.sh: what one edit changes, which branch.sh reads too, and the answer to
+# Claude Code.
 # Whole-file set difference on trimmed lines, not a diff: a line that only moves or changes
 # indentation is neither added nor removed, so refactoring old code never re-judges it.
 

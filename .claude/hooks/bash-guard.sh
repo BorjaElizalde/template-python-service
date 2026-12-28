@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
 # Bash guard: the git and shell policy of the worktree workflow. It reads the command as the shell
-# does, into simple commands and their words, and checks the words of each simple command. Past
-# the hook timeout the guard fails open, so its time must grow in step with the command's length.
+# does, into simple commands and their words, and checks the words of each simple command.
+# Exit 0 allows the command, and exit 2 blocks it with a reason. Any other exit, or a run past the
+# hook's timeout, also blocks it: the hook entry in .claude/settings.json sets onFailure to block.
 # Pure bash 3.2 regex via [[ =~ ]] — NO grep (grep can be a ugrep shim, which mis-parses flags).
 # -f: the guard splits command text into words, and must never expand it into file names.
 set -fuo pipefail
 # Bytes: the guard looks for ASCII only, and bash takes bytes apart several times faster.
 LC_ALL=C
 
-COMMAND="$(jq -r '.tool_input.command')"
+COMMAND="$(jq -r '.tool_input.command')" || exit 1
 
 # agentic.conf is read line by line, never sourced, so the guard runs no code but its own.
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -50,32 +51,33 @@ block_hook_skip() {
 }
 
 HOOK_ENV_EXPORTED=""
-# A check starts after the first word that names its program: a path, sudo or SKIP=x before it.
+# A check starts after each word that ends in a program's name: the first can be SHELL=/bin/bash.
 check_command() {
   local word at=0 sets_hook_env=""
   while [ $# -gt 0 ]; do
     word="$1"
     shift
     at=$((at + 1))
-    case "${word##*/}" in
-      git) check_git "$@" ;;
-      gh) check_gh "$at" "$@" ;;
-      rm) [[ " $* " =~ $RE_RM_ROOT ]] && block "'rm -rf' targeting filesystem root or home directory." ;;
-      export) [[ " $*" =~ $RE_HOOK_ENV ]] && HOOK_ENV_EXPORTED=1 ;;
-      eval) read_text "${*//$QUOTED_NL/$NL}" none ;;
-      sh | bash | dash | ksh | zsh)
-        # A shell reads the heredocs of the line so far: of its own command, or piped to it.
-        heredocs_to_shell=${#heredocs[@]}
-        while [ $# -gt 1 ] && ! [[ "$1" =~ $RE_SHELL_C ]]; do shift; done
-        [ $# -lt 2 ] || read_text "${2//$QUOTED_NL/$NL}" none
-        ;;
-      *)
-        [[ "$word" =~ $RE_HOOK_ENV ]] && sets_hook_env=1
-        continue
-        ;;
+    [[ "$word" =~ $RE_HOOK_ENV ]] && sets_hook_env=1
+    # bash 3.2's ${word##*/} costs the square of the word's length, and a PR body is one word.
+    case "/$word" in
+      */git) check_git "$@" ;;
+      */gh) check_gh "$at" "$@" ;;
+      */rm) [[ " $* " =~ $RE_RM_ROOT ]] && block "'rm -rf' targeting filesystem root or home directory." ;;
+      */export) [[ " $*" =~ $RE_HOOK_ENV ]] && HOOK_ENV_EXPORTED=1 ;;
+      */eval) read_text "${*//$QUOTED_NL/$NL}" none ;;
+      */sh | */bash | */dash | */ksh | */zsh) check_shell "$@" ;;
     esac
-    return 0
   done
+}
+
+# Read what a shell can run: the line's heredocs so far, its own or piped, and the words after its -c.
+check_shell() {
+  local word
+  heredocs_to_shell=${#heredocs[@]}
+  while [ $# -gt 1 ] && ! [[ "$1" =~ $RE_SHELL_C ]]; do shift; done
+  # An option, its value or a redirection can stand before the command: bash -c -o pipefail <command>.
+  for word in "${@:2}"; do read_text "${word//$QUOTED_NL/$NL}" none; done
 }
 
 # Block an API merge, and a PR merge into a protected branch or in another form; $1 is gh's place.

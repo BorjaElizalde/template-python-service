@@ -12,13 +12,7 @@ from collections.abc import Generator, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
-
-# The template renders the JSON this test reads, in the shape the TypedDicts below state, and a
-# shape a cast gets wrong still fails the check that reads it, with a KeyError.
-# Tried TypeIs functions, the ban's fix, but basedpyright reports json.loads's Any result as soon
-# as a function takes it to narrow it.
-# Tried pydantic, but the render test runs on uvx's pytest alone.
-from typing import TypedDict, cast  # noqa: TID251
+from typing import TypedDict
 
 import pytest
 
@@ -49,8 +43,8 @@ INSECURE = (
 )
 NOTEBOOK = (
     '{"cells": [{"cell_type": "code", "execution_count": null, "metadata": {}, "outputs": [],\n'
-    '  "source": ["import os\\n", "x: int = None\\n"]}], "metadata": {}, "nbformat": 4,'
-    ' "nbformat_minor": 5}\n'
+    '  "source": ["import os\\n", "x: int = None\\n", "/tmp/x"]}], "metadata": {},'
+    ' "nbformat": 4, "nbformat_minor": 5}\n'
 )
 REVISION = '''"""add a price
 
@@ -74,6 +68,38 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("price")
 '''
+MIGRATION_DOCSTRING = '"""add x\n\nRevision ID: a1\n"""\n'
+ORDERS = """from sqlalchemy import text
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+import app.core  # noqa: F401 Importing the module registers its listeners.
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    amount: Mapped[float]
+
+
+def paid(session: Session) -> float:
+    total: float = session.execute(
+        text(
+            "SELECT sum(amount) FROM orders JOIN payments ON payments.order_id = orders.id "
+            "WHERE payments.settled_at IS NOT NULL"
+        )
+    ).scalar_one()
+    return total
+
+
+def on_connect(connection: object, record: object) -> str:  # noqa: ARG001 The event passes both.
+    return str(connection)
+"""
+UNSET = "class Order:\n    fee: int\n"
+RETYPED = 'class Order:\n    fee = 1\n\n\nclass Refund(Order):\n    fee = "none"\n'
 OWN_HOOK = (
     "      - id: no-forbidden\n        name: no forbidden word\n        entry: forbidden\n"
     "        language: pygrep\n        types: [python]\n"
@@ -132,6 +158,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_copies_of_the_newest_release(subtests, tmp_path, agentic, versions, two_layers, project)
     check_an_update_across_releases(subtests, tmp_path, agentic, versions, project)
     check_the_rendered_harness(subtests, project)
+    check_the_practices_hook(subtests, tmp_path, project)
     check_the_format_hook(subtests, tmp_path, project)
     check_a_copy_for_each_parts_answer(subtests, tmp_path, versions, project)
     check_a_new_projects_gate(subtests, tmp_path, project)
@@ -140,7 +167,7 @@ def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     check_a_projects_own_target(subtests, project)
     check_what_lint_check_reads(subtests, project)
     check_every_python_file_but_notebooks(subtests, project)
-    check_an_alembic_revision(subtests, tmp_path, project)
+    check_the_type_rules(subtests, tmp_path, project)
     check_duplication(subtests, project)
     check_a_project_without_tests(subtests, tmp_path, project)
     check_the_commit_hooks(subtests, project)
@@ -320,9 +347,13 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         assert [
             rule for rule in PYTHON_RULES if front_matter_paths(rules / rule) != ["**/*.py"]
         ] == []
-    with subtests.test("the configuration rule loads for each file of the deployment surface"):
+    with subtests.test("the configuration rule loads for config code and the deployment surface"):
         globs = front_matter_paths(project / ".claude/rules/configuration.md")
-        deployment_surface = [
+        governed_files = [
+            "app/config.py",
+            "app/utils/config.py",
+            "shared/config.py",
+            "shared/utils/config.py",
             "Dockerfile",
             "deploy/compose.yaml",
             "Makefile",
@@ -330,12 +361,26 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
         ]
         assert [
             file
-            for file in deployment_surface
+            for file in governed_files
             if not any(Path(file).full_match(glob) for glob in globs)
         ] == []
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
         assert [rule for rule, text in rules_texts if "{%" in text] == []
+
+
+def check_the_practices_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
+    # The hook judges only the lines a file gains, and only in a repository: hence an empty one.
+    empty = out / "empty"
+    git(out, "init", "-q", empty)
+    with subtests.test("the practices hook stops no file a project gets outside .claude/"):
+        stopped = [
+            file
+            for file, text in text_files(project)
+            if ".claude" not in file.parts
+            and decision_on_a_new_file(project, empty / file, text) == "deny"
+        ]
+        assert stopped == []
 
 
 def check_the_format_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -408,7 +453,8 @@ def check_a_copy_for_each_parts_answer(
             assert rules_it_names_but_lacks(copy) == []
             assert files_with_jinja(copy) == []
             want = "none" if "database" in parts else "deny"
-            assert decision_on_a_migration_docstring(copy) == want
+            migration = copy / "database/versions/a1_add_x.py"
+            assert decision_on_a_new_file(copy, migration, MIGRATION_DOCSTRING) == want
     with subtests.test(
         msg=(
             "an update that changes the parts adds the files of the part added and deletes those"
@@ -540,10 +586,10 @@ def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> Non
         ignored = written(project / ".ignore", "app/untyped.py\n")
         committed = staged(project, "app/untyped.py", UNTYPED)
         assert not make_with(project, "lint-check", gitignored, ignored, committed)
-    with subtests.test("lint-check skips a file that .gitignore lists and git holds no copy of"):
-        ignored = written(app / ".gitignore", "untyped.py\n")
-        untracked = written(app / "untyped.py", UNTYPED)
-        assert make_with(project, "lint-check", ignored, untracked)
+    # ruff excludes dist/ by default.
+    with subtests.test("lint-check skips a committed file that ruff's settings exclude"):
+        (project / "dist").mkdir()
+        assert make_with(project, "lint-check", staged(project, "dist/untyped.py", UNTYPED))
     # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
     with subtests.test("make lint-check checks ruff's rules for the project's Python version"):
         assert not make_with(project, "lint-check", written(app / "alias.py", TYPE_ALIAS))
@@ -561,12 +607,23 @@ def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Pa
         assert not make_with(project, "typecheck", explicit_any)
     with subtests.test("bandit checks a second top-level folder"):
         assert not make_with(project, "security", written(commons / "insecure.py", INSECURE))
-    # The one exclusion: a notebook that breaks ruff's and basedpyright's rules passes make gate.
+    # bandit's default excludes hold CVS, and git by default quotes a name that is not ASCII.
+    with subtests.test("bandit checks a file whatever its name"):
+        for name in ("CVS.py", "año.py"):
+            assert not make_with(project, "security", written(commons / name, INSECURE)), name
+    with subtests.test("bandit reads the project's .bandit"):
+        skips = written(project / ".bandit", "[bandit]\nskips = B324\n")
+        assert make_with(project, "security", skips, written(commons / "insecure.py", INSECURE))
+    with subtests.test("make gate skips a file that .gitignore lists and git holds no copy of"):
+        ignored = written(commons / ".gitignore", "scratch.py\n")
+        untracked = written(commons / "scratch.py", f"{UNTYPED}\n\n{INSECURE}")
+        assert make_with(project, "gate", ignored, untracked)
+    # The one exclusion: a notebook that breaks the rules of ruff, basedpyright and bandit passes.
     with subtests.test("a bad notebook leaves make gate green"):
         assert make_with(project, "gate", written(project / "explore.ipynb", NOTEBOOK))
 
 
-def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Path) -> None:
+def check_the_type_rules(subtests: pytest.Subtests, out: Path, project: Path) -> None:
     # The revision is as Alembic writes it, once ruff fixes it; its sa.Double() is Double[Unknown].
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(project / name, out)
@@ -577,6 +634,15 @@ def check_an_alembic_revision(subtests: pytest.Subtests, out: Path, project: Pat
         assert make_with(project, "gate", written(revision, REVISION))
         misspelt = REVISION.replace("drop_table", "drop_tabel", 1)
         assert not make_with(project, "typecheck", written(revision, misspelt))
+    models = project / "app/models"
+    models.mkdir()
+    with subtests.test("code with no fault passes make gate with no skipped type check"):
+        assert make_with(project, "gate", written(models / "orders.py", ORDERS))
+    with subtests.test("typecheck stops a class outside the models that never sets an attribute"):
+        assert not make_with(project, "typecheck", written(project / "app/unset.py", UNSET))
+    with subtests.test("typecheck stops a subclass that gives an attribute another type"):
+        assert not make_with(project, "typecheck", written(project / "app/retyped.py", RETYPED))
+    shutil.rmtree(models)
     shutil.rmtree(project / "database")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(out / name, project)
@@ -880,7 +946,7 @@ def type_and_help(copier_yaml: Path) -> list[str]:
 
 
 def stack(project: Path) -> Stack:
-    return cast(Stack, json.loads((project / ".claude/hooks/stack/stack.json").read_text()))
+    return json.loads((project / ".claude/hooks/stack/stack.json").read_text())
 
 
 def stack_parts(project: Path) -> list[str]:
@@ -939,8 +1005,8 @@ def tool_settings(project: Path) -> list[str]:
     # basedpyright's settings are JSON with comments, each on a line of its own.
     pyright_lines = (project / "basedpyright.base.json").read_text().splitlines(keepends=True)
     pyright_json = "".join(line for line in pyright_lines if not re.match(" *//", line))
-    pyright = cast(dict[str, object], json.loads(pyright_json))
-    jscpd = cast(Jscpd, json.loads((project / ".jscpd.json").read_text()))
+    pyright: dict[str, object] = json.loads(pyright_json)
+    jscpd: Jscpd = json.loads((project / ".jscpd.json").read_text())
     added = {
         "FAST": '"FAST"' in (project / "ruff.base.toml").read_text(),
         "revisions": "executionEnvironments" in pyright,
@@ -960,27 +1026,17 @@ def files_with_jinja(project: Path) -> list[Path]:
     return [path for path, text in text_files(project) if jinja.search(text)]
 
 
-def decision_on_a_migration_docstring(project: Path) -> str:
-    settings = cast(Settings, json.loads((project / ".claude/settings.json").read_text()))
+def decision_on_a_new_file(project: Path, file: Path, content: str) -> str:
+    settings: Settings = json.loads((project / ".claude/settings.json").read_text())
     hooks = (hook for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
     (guard,) = (hook["command"] for hook in hooks if "practices/guard.sh" in hook["command"])
-    write = {
-        "tool_input": {
-            "file_path": str(project / "database/versions/a1_add_x.py"),
-            "content": '"""add x\n\nRevision ID: a1\n"""\n',
-        }
-    }
-    answer = subprocess.run(
-        ["sh", "-c", guard],
-        input=json.dumps(write),
-        stdout=subprocess.PIPE,
-        text=True,
-        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
-        check=False,
-    ).stdout
+    write = {"tool_input": {"file_path": str(file), "content": content}}
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+    answer = run("sh", "-c", guard, env=env, stdin=json.dumps(write))
     if not answer.strip():
         return "none"
-    decision = cast(HookAnswer, json.loads(answer)).get("hookSpecificOutput", Decision())
+    hook_answer: HookAnswer = json.loads(answer)
+    decision = hook_answer.get("hookSpecificOutput", Decision())
     return decision.get("permissionDecision", "none")
 
 
