@@ -18,7 +18,7 @@ def check(edit: Edit, new: PythonFile, old: PythonFile | None) -> Iterator[Findi
         return
     reads = "\n".join(f"- `{short(line)}`" for line in added)
     text = (
-        "Stopped by the practices hook, JSON rule (JSON from outside in .claude/rules/). This edit"
+        "Stopped by the practices hook, JSON rule (Code Style in .claude/rules/). This edit"
         f" adds a `.json()` whose result does not go straight into a model:\n{reads}\n"
         "Put the call inside the validator of a Pydantic model that declares only the fields the"
         " code reads: `Order.model_validate(response.json())`, or"

@@ -19,16 +19,6 @@ paths:
   line or directly above or below it: the failure that can really happen there and why handling
   it beats the boundary. If no such sentence holds, remove the except
 
-## JSON from outside
-- Outside `tests/`, JSON from another system, such as a web answer, goes straight into a Pydantic
-  model that declares only the fields the code reads: `Order.model_validate(response.json())`.
-  Nothing else reports a field name that the code spells wrong, or a field that the provider leaves
-  out. An answer from another of our services takes a model too: it guards nothing, it gives the
-  data a type
-- The practices hook stops a new `.json()` that stands in no validator. It cannot see JSON read
-  another way, such as `json.loads(response.text)`, or a client library that returns plain dicts.
-  The rule holds there too
-
 ## Logging
 - Boundary-only logging: log at the boundaries and in exception handlers. Not inside business
   logic, utilities, or hot paths
@@ -70,6 +60,8 @@ paths:
   creating a parallel definition
 - Never write a `def` inside another function, except a test's fake that records into the test's
   own variables, such as a stand-in passed to `monkeypatch`
+- Outside `tests/`, JSON from another system goes straight into a Pydantic model that declares only
+  the fields the code reads
 
 ## Module Imports
 - Importing a module must not execute work: modules define and export, nothing runs
