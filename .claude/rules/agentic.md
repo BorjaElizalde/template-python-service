@@ -66,7 +66,7 @@ Ask in your reply, and give each question your pick and its reason. A question i
 
 **Worktrees:** all feature work happens in the task's worktree, never in the main checkout. Never call EnterWorktree.
 
-**Lessons:** Auto memory is off, so a session writes each lesson into the repository itself. A lesson is a correction from the owner, or a trap that a review finds and no rule names. Most lessons end as a change to the code, or as nothing: write nothing the code or the rules already say. Put each other lesson in the first of these places that fits:
+**Lessons:** Auto memory is off, so a session writes each lesson into the repository itself. A lesson is a correction from the owner, or a trap that no rule names. Most lessons end as a change to the code, or as nothing: write nothing the code or the rules already say. Put each other lesson in the first of these places that fits:
 
 1. A trap the code can remove: fix the code, and write no note.
 2. A fact about one function or file: a comment there, only when the comment rule in `.claude/rules/conventions.md` allows one. When it does not, change the code so that it shows the fact, or drop the lesson.
@@ -74,6 +74,6 @@ Ask in your reply, and give each question your pick and its reason. A question i
 4. A fact about the whole project: the project's `CLAUDE.md`.
 5. How the owner wants sessions to work in every project: the rules of the agentic template. Open an issue for it in BorjaElizalde/template-agentic. A task there adds the rule, and each project gets it at its next update.
 
-A task's session writes the lesson in its own PR. A main session sends the lesson to the task it concerns, or starts a task for it. A reviewer edits nothing: it reports the lesson as a finding that names the line to add and its place.
+A task's session writes the lesson in its own PR. A main session sends the lesson to the task it concerns, or starts a task for it.
 
 **Files:** YAML files end in `.yaml`; `.yml` only where a tool requires that exact name.
