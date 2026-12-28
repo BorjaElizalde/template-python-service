@@ -74,7 +74,7 @@ def pad($width): . + " " * ($width - length);
 def cell: pad(8);
 def table: (map(.name | length) | max + 2) as $names
   | map(.label = (.name | pad($names)) + .title) | (map(.label | length) | max + 3) as $width
-  | " " * $width + (["plan", "build", "review", "merge"] | map(cell) | join("") | sub(" +$"; "")),
+  | " " * $width + (["plan", "build", "merge"] | map(cell) | join("") | sub(" +$"; "")),
     (.[] | (.label | pad($width)) + ("✓" | cell) * .steps + .mark);
 
 def reply:
