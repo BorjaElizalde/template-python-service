@@ -36,6 +36,7 @@ REPO_LABEL=${WORKSPACE:+$REPO_NAME}
 # A parent that holds the file shares its tmux with its submodules too. It labels none of its issues,
 # so it becomes its own workspace only after REPO_LABEL.
 if [ -f .claude/workspace.conf ]; then WORKSPACE=$MAIN; fi
+PLAN_HEADING='## Plan'
 # The render's answers: KEY=VALUE lines, with no code in them to check. Tried pointing shellcheck
 # at the file with source= and -x, but it would then check data, not code.
 # shellcheck disable=SC1091

@@ -31,8 +31,7 @@ allowed-tools: Bash(bash:*)
      fix it.
    - idle or busy, PR open and gate not run: send the session back with SendMessage to mark the PR
      draft, then ready, which starts the gate on its head.
-   - idle, PR draft: its review steps have not ended, and it marks the PR ready when they do.
-     Send the session back to them with SendMessage.
+   - idle, PR draft: its stack is not finished. Send the session back to it with SendMessage.
    - idle, no PR: its last message holds a result to close the issue on, a blocker, or a
      question. Pick what to do. A decision that is the owner's to take: 💬
    - waiting: the owner answers it in its tmux window, `Issue #<n>`. 💬

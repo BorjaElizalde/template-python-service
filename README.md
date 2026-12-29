@@ -130,7 +130,7 @@ under a name the template doesn't use is the project's, and an update keeps it.
 - **Commit hooks**, in `.pre-commit-config.yaml`: add the project's hooks after `template-hooks`.
 - **Agents, skills and rules**: add the project's own in `.claude/agents/`, `.claude/skills/` and
   `.claude/rules/`. The main session and each task session load them. A step of the project's own
-  in the task flow, such as one more reviewer, is an agent and a rule without `paths:` that tells a
+  in the task flow, such as a reviewer, is an agent and a rule without `paths:` that tells a
   task session when to run it.
 - **`CLAUDE.md`**: the project's. The template writes none.
 - **Claude Code settings and hooks**, in `.claude/settings.project.json`: its permissions and hooks
