@@ -1,5 +1,6 @@
 # From the python-service template: change the template, not this copy.
-# The gate, included by the project's Makefile: /gate and CI run make gate.
+# The gate, included by the project's Makefile: CI runs make gate, and /gate runs it without the
+# target test.
 # The include is here, not in the project's Makefile, which an update never changes.
 # A clone runs nothing extra for its setup. Each setup step, such as the commit hook, is a
 # prerequisite of the target that runs when the need arises, here claude. A target of its own
