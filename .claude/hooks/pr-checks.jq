@@ -5,14 +5,13 @@
 def newest_runs:
   [.statusCheckRollup // [] | group_by([.workflowName, .name, .context])[] | max_by(.startedAt)];
 
-# The check the rulesets require; the Gate workflow's read-draft passes on a draft too.
+# The check the rulesets require.
 def gate: .workflowName == "Gate" and .name == "gate";
 
 # A new run of the Gate workflow cancels the one before it: that says nothing of the code.
 def cancelled_gate: .workflowName == "Gate" and .conclusion == "CANCELLED";
 
-# This check is a status when a push to develop sets it, and a check run when the PR's own run does.
-def up_to_date: (.name // .context) == "up-to-date";
+def up_to_date: .context == "up-to-date";
 
 def conclusion:
   if .__typename == "StatusContext" then .state
