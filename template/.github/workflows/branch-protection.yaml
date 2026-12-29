@@ -1,0 +1,67 @@
+# From the agentic template: change the template, not this copy.
+# The small checks on a PR, in one job: GitHub bills each job of a private repository as at least
+# one minute. Each check puts its own commit status on the PR's head, so the run that a text edit
+# skips, which GitHub counts as passed, leaves a failed check failed.
+#   draft              pending on a draft, which the Gate workflow skips
+#   up-to-date         a PR into develop holds develop's newest commits, checked again on each push
+#                      to develop, since not every plan has a ruleset for it
+#   branch-protection  staging takes only develop, and main only staging: a ruleset can't limit a
+#                      PR's source, so the staging and main rulesets require this check
+# On a fork's PR the job fails, because GitHub gives it a token that can only read.
+name: Branch protection
+
+on:
+  pull_request:
+    branches: [develop, staging, main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+  push:
+    branches: [develop]
+
+jobs:
+  prechecks:
+    # A changed base arrives as edited, and so does a changed title or description.
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: draft
+        if: github.event_name == 'pull_request'
+        env:
+          STATE: ${{ github.event.pull_request.draft && 'pending' || 'success' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=draft -f state="$STATE" \
+            -f description="The gate skips a PR while it is a draft."
+      - name: up-to-date
+        if: github.event_name == 'push' || github.base_ref == 'develop'
+        run: |
+          heads="${HEAD_SHA:-$(gh pr list --repo "$GITHUB_REPOSITORY" --base develop --limit 1000 --json headRefOid --jq '.[].headRefOid')}"
+          for head in $heads; do
+            # GitHub takes 1000 statuses for a commit and context, so a failed head is marked once.
+            failed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/status" --jq 'any(.statuses[]; .context == "up-to-date" and .state == "failure")')"
+            [ "$failed" = false ] || continue
+            behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/develop...$head" --jq .behind_by)"
+            state=success
+            [ "$behind" -eq 0 ] || state=failure
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$head" --silent -f context=up-to-date -f state="$state" \
+              -f description="A branch that lacks develop's newest commits must merge develop."
+          done
+      - name: branch-protection
+        if: github.base_ref == 'staging' || github.base_ref == 'main'
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$BASE:$HEAD_REPO:$HEAD" in
+            "main:$GITHUB_REPOSITORY:staging" | "staging:$GITHUB_REPOSITORY:develop") state=success ;;
+            *) state=failure ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=branch-protection -f state="$state" \
+            -f description="main takes only staging, and staging only develop."
