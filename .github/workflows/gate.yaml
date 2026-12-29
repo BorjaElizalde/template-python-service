@@ -15,36 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  read-draft:
-    # Whether the PR is a draft as the run starts. Tried the event's draft flag, but a push's event
-    # holds the PR's state at the time of the push, and a mark ready seconds later would leave the
-    # new head with only a skipped gate.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      draft: ${{ steps.read.outputs.draft }}
-    steps:
-      - name: Read whether the PR is a draft
-        id: read
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          draft="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft)"
-          echo "draft=$draft" >>"$GITHUB_OUTPUT"
-
   gate:
-    needs: read-draft
     # Skipped on a draft, which can't merge and is gated when it is marked ready, and on the
     # promotion of develop, whose code passed this check on its way in, so a second run only costs
-    # minutes. A skipped check passes a ruleset, so the gate runs when read-draft fails, whose
-    # draft output is then empty. Tried the head's name alone, but a fork's develop would skip too,
-    # and so would a branch Develop into develop, since == ignores case. Tried a trigger filter,
-    # but it can't read a PR's head or its draft state.
+    # minutes. Tried the head's name alone, but a fork's develop would skip too, and so would a
+    # branch Develop into develop, since == ignores case. Tried a trigger filter, but it can't read
+    # a PR's head or its draft state. Tried a job that asks GitHub for the draft state, but each
+    # job costs a private repository a billed minute.
     if: >-
-      ${{ !cancelled() && needs.read-draft.outputs.draft != 'true'
+      ${{ !github.event.pull_request.draft
       && !(github.base_ref == 'staging' && github.head_ref == 'develop'
       && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
