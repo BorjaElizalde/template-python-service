@@ -188,14 +188,11 @@ task_mark() {
 }
 
 steps_done() {
-  local plans
   case $1 in
-    "no PR" | *" closed,"*)
-      plans=$(plan_urls <<<"$2") || return
-      if [ -n "$plans" ]; then echo 1; else echo 0; fi
+    "no PR" | *" closed,"* | *" draft,"*)
+      jq --arg heading "$PLAN_HEADING" 'if any(.comments[]; .body | startswith($heading + "\n")) then 1 else 0 end' <<<"$2"
       ;;
-    *" draft,"*) echo 2 ;;
-    *) echo 3 ;;
+    *) echo 2 ;;
   esac
 }
 

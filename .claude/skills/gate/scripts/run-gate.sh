@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# Run the stack's practice checks on what the branch changes, then make gate, at the top of this
-# worktree, and report them in a few lines; --fingerprint prints only the tree. The tree
-# fingerprints what the gate checked: HEAD's tree plus every change git does not ignore, built in a
-# temporary index so the real one is never touched.
+# Run the stack's practice checks on what the branch changes, then make gate without its tests, at
+# the top of this worktree. --fingerprint prints only the tree the gate checks: HEAD's tree plus
+# every change git does not ignore, built in a temporary index so the real one is never touched.
 set -u -o pipefail
 
 gate_repo=$(git rev-parse --show-toplevel 2>/dev/null) || {
@@ -37,7 +36,9 @@ gate_tmp_root=${TMPDIR:-/tmp}
 gate_log=$(mktemp "${gate_tmp_root%/}/gate.XXXXXX") || exit 2
 gate_started=$(date +%s)
 gate_tree=$(tree_fingerprint) || exit 2
-{ bash .claude/hooks/practices/branch.sh "$gate_tree" && make gate; } >"$gate_log" 2>&1
+# CI runs every test on the PR, and /gate has the session run those that cover its change. Tried
+# running them all here, but they take most of the gate's time and almost never fail.
+{ bash .claude/hooks/practices/branch.sh "$gate_tree" && make --old-file=test gate; } >"$gate_log" 2>&1
 gate_status=$?
 gate_finished=$(date +%s)
 gate_tree=$(tree_fingerprint) || exit 2
