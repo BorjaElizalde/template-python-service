@@ -38,9 +38,9 @@ paths:
 - Say the rest with a name, a type, a smaller function or a test, or leave it out. Only a fact
   that a later session needs and that no code can show, such as how a provider behaves, goes in
   a rule file: the project's own one for that topic in `.claude/rules/`, or a new one
-- The practices hook stops each new or changed internal docstring and comment. Remove an old one
-  when an edit changes it, makes it false or moves it to another file, and leave the others. A
-  body left empty gets `pass`, or `...` in a Protocol or abstract stub
+- `make practices`, a step of `make gate`, fails on each internal docstring and comment in the
+  project, old ones included. A body left empty gets `pass`, or `...` in a Protocol or abstract
+  stub
 - No docstring lists parameters, return values or exceptions (`Args:`, `Returns:`, `Raises:`,
   `:param`): the signature and its types already say that
 

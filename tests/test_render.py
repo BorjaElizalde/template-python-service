@@ -72,7 +72,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("price")
 '''
-MIGRATION_DOCSTRING = '"""add x\n\nRevision ID: a1\n"""\n'
 ORDERS = """from sqlalchemy import text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -104,6 +103,7 @@ def on_connect(connection: object, record: object) -> str:  # noqa: ARG001 The e
 """
 UNSET = "class Order:\n    fee: int\n"
 RETYPED = 'class Order:\n    fee = 1\n\n\nclass Refund(Order):\n    fee = "none"\n'
+FORGIVING = "\nforgiving:\n\truff check || true\n"
 OWN_HOOK = (
     "      - id: no-forbidden\n        name: no forbidden word\n        entry: forbidden\n"
     "        language: pygrep\n        types: [python]\n"
@@ -111,37 +111,8 @@ OWN_HOOK = (
 REASON = "A fixture GitHub never issued. Tried a stub, but it hides the token format."
 
 
-class Stack(TypedDict):
-    package: str
-    parts: list[str]
-
-
 class Jscpd(TypedDict):
     ignore: list[str]
-
-
-class Hook(TypedDict):
-    command: str
-
-
-class Matcher(TypedDict):
-    hooks: list[Hook]
-
-
-class Hooks(TypedDict):
-    PreToolUse: list[Matcher]
-
-
-class Settings(TypedDict):
-    hooks: Hooks
-
-
-class Decision(TypedDict, total=False):
-    permissionDecision: str
-
-
-class HookAnswer(TypedDict, total=False):
-    hookSpecificOutput: Decision
 
 
 @pytest.fixture
@@ -151,21 +122,20 @@ def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
 
 
-# Needs uv, git and jq, and the AGENTIC_SRC and AGENTIC_REF that make gate puts in the environment.
 @pytest.mark.usefixtures("git_identity")
 def test_render(subtests: pytest.Subtests, tmp_path: Path) -> None:
     agentic = agentic_template(tmp_path)
     versions = this_repository(tmp_path, agentic)
-    build(tmp_path, versions, "v1")
+    run_the_build_workflow(tmp_path, versions, "v1")
     two_layers = two_layer_project(tmp_path, agentic, versions)
     project = project_copy(tmp_path, versions)
     check_copies_of_the_newest_release(subtests, tmp_path, agentic, versions, two_layers, project)
     check_an_update_across_releases(subtests, tmp_path, agentic, versions, project)
     check_the_rendered_harness(subtests, project)
-    check_the_practices_hook(subtests, tmp_path, project)
     check_the_format_hook(subtests, tmp_path, project)
     check_a_copy_for_each_parts_answer(subtests, tmp_path, versions, project)
     check_a_new_projects_gate(subtests, tmp_path, project)
+    check_the_practices_target(subtests, project)
     check_make_claude(subtests, tmp_path, project)
     check_the_python_version(subtests, tmp_path, project)
     check_a_projects_own_target(subtests, project)
@@ -190,10 +160,15 @@ def agentic_template(out: Path) -> Path:
 
 
 def this_repository(out: Path, agentic: Path) -> Path:
-    # v0 stands for a release from before the bundle, which had no guard against a branch copy.
-    versions = out / "versions"
+    versions = out / "versions.git"
     shutil.copytree(ROOT, versions, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     git(versions, "init", "-q", "-b", "main")
+    tag_a_release_from_before_the_bundle(versions, agentic)
+    commit(versions, "main")
+    return versions
+
+
+def tag_a_release_from_before_the_bundle(versions: Path, agentic: Path) -> None:
     answers_template = "template/{{ _copier_conf.answers_file }}.jinja"
     shutil.copy(agentic / answers_template, versions / answers_template)
     copier_yaml = (ROOT / "copier.yaml").read_text()
@@ -203,19 +178,15 @@ def this_repository(out: Path, agentic: Path) -> Path:
     git(versions, "tag", "v0")
     (versions / answers_template).unlink()
     (versions / "copier.yaml").write_text(copier_yaml)
-    commit(versions, "main")
-    return versions
 
 
-def build(out: Path, versions: Path, tag: str, *make_variables: str) -> None:
-    # What the Build workflow does on a merge to main.
+def run_the_build_workflow(out: Path, versions: Path, tag: str, *make_variables: str) -> None:
     clone = out / f"build-{tag}"
     git(out, "clone", "--quiet", "--depth", "1", "--branch", "main", f"file://{versions}", clone)
     run("make", "-s", "-C", clone, "release-tag", f"TAG={tag}", *make_variables)
 
 
 def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
-    # On an earlier agentic release, which the README's first step brings forward.
     two_layers = out / "two-layers"
     earlier = git(agentic, "describe", "--tags", "--abbrev=0", "HEAD~1").strip()
     copier("copy", "--vcs-ref", earlier, *AGENTIC_ANSWERS, agentic, two_layers)
@@ -229,9 +200,10 @@ def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
 
 def project_copy(out: Path, versions: Path) -> Path:
     project = out / "project"
-    # The two-layer project's agentic answers record gate_paths_ignore as empty.
-    empty_gate_paths_ignore = ("--data", "gate_paths_ignore={}")
-    copier("copy", *AGENTIC_ANSWERS, *PYTHON_ANSWERS, *empty_gate_paths_ignore, versions, project)
+    address_that_uvx_can_fetch = f"file://{versions}"
+    as_the_two_layers_record_it = ("--data", "gate_paths_ignore={}")
+    answers = (*AGENTIC_ANSWERS, *PYTHON_ANSWERS, *as_the_two_layers_record_it)
+    copier("copy", *answers, address_that_uvx_can_fetch, project)
     return project
 
 
@@ -305,7 +277,9 @@ def check_an_update_across_releases(
     (agentic_next / "template/update-probe.txt").write_text("probe\n")
     commit(agentic_next, "next")
     git(agentic_next, "tag", "next")
-    build(out, versions, "v2", f"AGENTIC_SRC=file://{agentic_next}", "AGENTIC_REF=next")
+    run_the_build_workflow(
+        out, versions, "v2", f"AGENTIC_SRC=file://{agentic_next}", "AGENTIC_REF=next"
+    )
     with subtests.test(
         "a release is a commit off main whose second parent is the release before it"
     ):
@@ -314,22 +288,18 @@ def check_an_update_across_releases(
         assert git(versions, "branch", "--contains", "v1") == ""
 
     git(project, "init", "-q")
-    # The answers of a project copied before the parts question hold none.
     answers = project / ANSWERS
     answers.write_text(re.sub(r"^parts:\n(?:- .*\n)*", "", answers.read_text(), flags=re.M))
     commit(project, "copy")
-    # Renovate's update PR runs copier update with --skip-answered --defaults, as this one does.
-    with subtests.test("copier update across a release that bundles an agentic change delivers it"):
+    with subtests.test("copier update as Renovate runs it delivers a release's agentic change"):
         copier("update", "--skip-answered", "-a", ANSWERS, "--vcs-ref", "v2", cwd=project)
         assert (project / "update-probe.txt").is_file()
         assert "_commit: v2" in answers.read_text().splitlines()
     with subtests.test("an update gives a project whose answers hold no parts every part"):
-        assert rule_folders(project) == stack_parts(project) == EVERY_PART
+        assert rule_folders(project) == EVERY_PART
 
 
 def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None:
-    with subtests.test("stack.json names the package"):
-        assert stack(project)["package"] == "app"
     with subtests.test("every script parses"):
         for script in project.rglob("*.sh"):
             assert passes("bash", "-n", script)
@@ -345,7 +315,6 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
             or (".claude" in path.parts and fnmatch(path.name, "test_*.py"))
         ]
         assert suites == []
-    # copier.yaml gives a part's rules only to a project with the part, so their paths need not.
     with subtests.test("the Python rules and each part's rules load for every Python file"):
         rules = project / ".claude/rules"
         assert [
@@ -371,20 +340,6 @@ def check_the_rendered_harness(subtests: pytest.Subtests, project: Path) -> None
     with subtests.test("no rule file holds a Jinja condition: copier.yaml picks the rule files"):
         rules_texts = text_files(ROOT / "template/.claude/rules")
         assert [rule for rule, text in rules_texts if "{%" in text] == []
-
-
-def check_the_practices_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # The hook judges only the lines a file gains, and only in a repository: hence an empty one.
-    empty = out / "empty"
-    git(out, "init", "-q", empty)
-    with subtests.test("the practices hook stops no file a project gets outside .claude/"):
-        stopped = [
-            file
-            for file, text in text_files(project)
-            if ".claude" not in file.parts
-            and decision_on_a_new_file(project, empty / file, text) == "deny"
-        ]
-        assert stopped == []
 
 
 def check_the_format_hook(subtests: pytest.Subtests, out: Path, project: Path) -> None:
@@ -427,38 +382,17 @@ def check_a_copy_for_each_parts_answer(
         gate = no_part / ".github/workflows/gate.yaml"
         assert passes("uvx", "--quiet", "yq", "-e", paths_ignore, gate)
     copies: tuple[tuple[str, Path, list[str]], ...] = (
-        (
-            (
-                "a copy with no part gets the Python layer alone, and its hook, with no .venv,"
-                " stops a migration's module docstring"
-            ),
-            no_part,
-            [],
-        ),
-        ("a copy with the API gets its rules, checks and settings alone", api, ["api"]),
-        ("a copy with batch tasks gets their rules and checks alone", batch, ["batch"]),
-        (
-            (
-                "a copy with a database gets its rules, checks and settings alone, and its hook"
-                " lets a migration's module docstring through"
-            ),
-            database,
-            ["database"],
-        ),
-        (
-            "a copy with every part gets every part's rules, checks and settings",
-            project,
-            EVERY_PART,
-        ),
+        ("a copy with no part gets the Python layer alone", no_part, []),
+        ("a copy with the API gets its rules and settings alone", api, ["api"]),
+        ("a copy with batch tasks gets their rules alone", batch, ["batch"]),
+        ("a copy with a database gets its rules and settings alone", database, ["database"]),
+        ("a copy with every part gets every part's rules and settings", project, EVERY_PART),
     )
     for name, copy, parts in copies:
         with subtests.test(name):
             assert_has_parts(copy, parts)
             assert rules_it_names_but_lacks(copy) == []
             assert files_with_jinja(copy) == []
-            want = "none" if "database" in parts else "deny"
-            migration = copy / "database/versions/a1_add_x.py"
-            assert decision_on_a_new_file(copy, migration, MIGRATION_DOCSTRING) == want
     with subtests.test(
         msg=(
             "an update that changes the parts adds the files of the part added and deletes those"
@@ -474,7 +408,6 @@ def check_a_copy_for_each_parts_answer(
 
 
 def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # Each shared setting reaches the project through the seeded pyproject.toml, which extends it.
     (project / "app").mkdir()
     (project / "tests").mkdir()
     (project / "app/__init__.py").write_text("")
@@ -484,8 +417,7 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
     )
     with subtests.test("a new project passes make gate, its untyped test exempt from ANN"):
         assert make(project, "gate")
-    # A project's basedpyright skips .claude/, and the checks import the modules beside them.
-    practices = (project / ".claude/hooks/stack/practices", ROOT / "tests/practices")
+    practices = (ROOT / "practices/src", ROOT / "tests/practices")
     pyright = {
         "extends": f"{project}/basedpyright.base.json",
         "venvPath": str(project),
@@ -495,23 +427,43 @@ def check_a_new_projects_gate(subtests: pytest.Subtests, out: Path, project: Pat
     pyright_settings = out / "practices-pyright.json"
     pyright_settings.write_text(json.dumps(pyright))
     in_project = ("uv", "run", "--quiet", "--project", project)
-    # On the project's Python, and with no cache, which would land in the template.
+    no_bytecode_in_this_repository = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     with subtests.test("practice checks suite"):
-        no_bytecode = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         suite = ("pytest", "-q", "-p", "no:cacheprovider", ROOT / "tests/practices")
-        assert passes(*in_project, *suite, env=no_bytecode)
+        assert passes(*in_project, *suite, env=no_bytecode_in_this_repository)
     settings = ("--config", project / "pyproject.toml")
-    python_files = (*practices, ROOT / "tests/test_render.py")
+    python_files = [
+        path for folder in (*practices, ROOT / "tests") for path in folder.glob("**/*.py")
+    ]
     with subtests.test("this repository's Python passes ruff's rules with a project's settings"):
         assert passes(*in_project, "ruff", "check", *settings, *python_files)
     with subtests.test("this repository's Python passes ruff's format with a project's settings"):
         assert passes(*in_project, "ruff", "format", "--check", *settings, *python_files)
     with subtests.test("this repository's Python passes basedpyright with a project's settings"):
         assert passes(*in_project, "basedpyright", "-p", pyright_settings, *python_files)
+    with subtests.test("this repository's Python passes the practice checks"):
+        assert passes("uvx", "--quiet", ROOT / "practices", *python_files)
+
+
+def check_the_practices_target(subtests: pytest.Subtests, project: Path) -> None:
+    with subtests.test("make practices runs its release's checks on the project's own Python"):
+        command = run("make", "-n", "-C", project, "practices")
+        assert "--python '==3.14.*'" in command
+        assert "versions.git@v2#subdirectory=practices" in command
+    with subtests.test("make practices fails on a comment, a docstring and an unexplained setting"):
+        commented = written(project / "app/commented.py", "x = 1  # the provider pads amounts\n")
+        assert not make_with(project, "practices", commented)
+        documented = written(project / "app/documented.py", '"""Order helpers."""\n')
+        assert not make_with(project, "practices", documented)
+        assert not make_with(project, "practices", appended(project / "Makefile", FORGIVING))
+    with subtests.test("make practices passes a migration that Alembic wrote"):
+        (project / "database/versions").mkdir(parents=True)
+        revision = written(project / "database/versions/b2c3_add_a_price.py", REVISION)
+        assert make_with(project, "practices", revision)
+        shutil.rmtree(project / "database")
 
 
 def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # Stand-ins for claude and tmux let make claude run here without starting either.
     stand_ins = out / "stand-ins"
     stand_ins.mkdir()
     for tool in ("claude", "tmux"):
@@ -527,7 +479,6 @@ def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> No
         worktree(project, out / "worktree") as checkout,
     ):
         assert_installs_hooks(project, hook, checkout, stand_ins)
-    # A submodule is a fresh clone, with no .venv and its git data in the parent's .git.
     parent = out / "parent"
     git(out, "init", "-q", parent)
     git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", project, "backend")
@@ -550,7 +501,6 @@ def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> No
 
 
 def check_the_python_version(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # As on a new CI runner, uv downloads the newest Python allowed, outside the project's .venv.
     with subtests.test(
         "a new project's environment runs Python 3.14, even where uv can download a newer one"
     ):
@@ -581,40 +531,37 @@ def check_a_projects_own_target(subtests: pytest.Subtests, project: Path) -> Non
 
 def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> None:
     app = project / "app"
-    # ruff takes any banned-api key, so only a banned call shows that the key is right.
     with subtests.test("lint-check applies the base's ban on typing.cast"):
         assert not make_with(project, "lint-check", written(app / "cast.py", CAST))
     with subtests.test("lint-check passes a long value that gets a name before its return"):
         assert make_with(project, "lint-check", written(app / "order.py", NAMED_VALUE))
-    # A tool that honoured either list would skip the file, and the check would pass.
     with subtests.test("lint-check checks a committed file that .gitignore and .ignore list"):
         gitignored = written(app / ".gitignore", "untyped.py\n")
         ignored = written(project / ".ignore", "app/untyped.py\n")
         committed = staged(project, "app/untyped.py", UNTYPED)
         assert not make_with(project, "lint-check", gitignored, ignored, committed)
-    # ruff excludes dist/ by default.
-    with subtests.test("lint-check skips a committed file that ruff's settings exclude"):
+    with subtests.test(
+        "lint-check skips a committed file in dist/, which ruff excludes by default"
+    ):
         (project / "dist").mkdir()
         assert make_with(project, "lint-check", staged(project, "dist/untyped.py", UNTYPED))
-    # ruff reads the Python version from requires-python, and UP040 applies from 3.12.
     with subtests.test("make lint-check checks ruff's rules for the project's Python version"):
         assert not make_with(project, "lint-check", written(app / "alias.py", TYPE_ALIAS))
 
 
 def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Path) -> None:
-    # make gate checks every Python file in the repository, not only the package.
     commons = project / "commons"
     commons.mkdir()
     with subtests.test("ruff checks a stub file in a second top-level folder"):
         assert not make_with(project, "lint-check", written(commons / "untyped.pyi", UNTYPED))
-    # Strict mode passes an explicit Any; recommended warns, and a warning fails the check.
-    with subtests.test("basedpyright checks a second top-level folder in its recommended mode"):
+    with subtests.test(
+        "basedpyright's recommended mode refuses an Any in a second top-level folder"
+    ):
         explicit_any = written(commons / "explicit_any.py", EXPLICIT_ANY)
         assert not make_with(project, "typecheck", explicit_any)
     with subtests.test("bandit checks a second top-level folder"):
         assert not make_with(project, "security", written(commons / "insecure.py", INSECURE))
-    # bandit's default excludes hold CVS, and git by default quotes a name that is not ASCII.
-    with subtests.test("bandit checks a file whatever its name"):
+    with subtests.test("bandit checks a file whose name its default excludes hold or git quotes"):
         for name in ("CVS.py", "año.py"):
             assert not make_with(project, "security", written(commons / name, INSECURE)), name
     with subtests.test("bandit reads the project's .bandit"):
@@ -624,13 +571,11 @@ def check_every_python_file_but_notebooks(subtests: pytest.Subtests, project: Pa
         ignored = written(commons / ".gitignore", "scratch.py\n")
         untracked = written(commons / "scratch.py", f"{UNTYPED}\n\n{INSECURE}")
         assert make_with(project, "gate", ignored, untracked)
-    # The one exclusion: a notebook that breaks the rules of ruff, basedpyright and bandit passes.
-    with subtests.test("a bad notebook leaves make gate green"):
+    with subtests.test("a notebook that breaks every tool's rules leaves make gate green"):
         assert make_with(project, "gate", written(project / "explore.ipynb", NOTEBOOK))
 
 
 def check_the_type_rules(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # The revision is as Alembic writes it, once ruff fixes it; its sa.Double() is Double[Unknown].
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(project / name, out)
     run("uv", "add", "--quiet", "sqlalchemy", "alembic", cwd=project)
@@ -687,7 +632,6 @@ def check_duplication(subtests: pytest.Subtests, project: Path) -> None:
 
 
 def check_a_project_without_tests(subtests: pytest.Subtests, out: Path, project: Path) -> None:
-    # The passing run without tests/ shows that pytest is what fails an empty tests/.
     tests = project / "tests"
     tests.rename(out / "tests")
     with subtests.test("a project with no tests/ passes make gate, which says it skipped pytest"):
@@ -700,16 +644,13 @@ def check_a_project_without_tests(subtests: pytest.Subtests, out: Path, project:
 
 
 def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
-    # The shared pre-commit hooks run the project's own tools, so they read the same base settings.
     git(project, "add", "-A")
     with subtests.test("pre-commit passes on a new project"):
         assert passes("uv", "run", "pre-commit", "run", "--all-files", cwd=project)
-    # Each check passes a clean file first, since a hook id that names no hook fails every file.
     whitespace = ("--config", "pre-commit.base.yaml", "trailing-whitespace")
     with subtests.test("pre-commit trims trailing whitespace"):
         assert pre_commit_with(project, "app/trimmed.py", "x = 1\n", *whitespace)
         assert not pre_commit_with(project, "app/spaced.py", "x = 1   \n", *whitespace)
-    # The secrets are made at run time, so this file holds none for a scanner to find.
     token = f"ghp_{secrets.token_hex(18)}"
     leaked = f'TOKEN = "{token}"\n'
     key = base64.encodebytes(secrets.token_bytes(900)).decode()
@@ -721,7 +662,6 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
         assert pre_commit_with(project, "app/typed.py", TYPED, *gitleaks)
         assert not pre_commit_with(project, "app/settings.py", leaked, *gitleaks)
         assert not pre_commit_with(project, "deploy.pem", private_key, *gitleaks)
-    # The skipped-check rule puts a reason in these places, so gitleaks must still skip there.
     with subtests.test(
         "pre-commit's gitleaks skips a secret given a reason on its line or in .gitleaksignore"
     ):
@@ -730,7 +670,6 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
         with written(project / ".gitleaksignore", f"# {REASON}\napp/fixture.py:github-pat:1\n"):
             assert pre_commit_with(project, "app/fixture.py", leaked, *gitleaks)
 
-    # A commit runs the template's hooks, through template-hooks, then the project's own after it.
     append(project / ".pre-commit-config.yaml", OWN_HOOK)
     with subtests.test("a commit runs the template's hooks and the project's own"):
         assert pre_commit_with(project, "app/allowed.py", 'x = "allowed"\n')
@@ -741,7 +680,6 @@ def check_the_commit_hooks(subtests: pytest.Subtests, project: Path) -> None:
 def check_an_update_of_the_template_hooks(
     subtests: pytest.Subtests, out: Path, versions: Path
 ) -> None:
-    # v1 keeps every template hook in .pre-commit-config.yaml, v2 is this tree, v3 changes a hook.
     releases = out / "releases"
     releases.mkdir()
     hook_files = ("template/.pre-commit-config.yaml", "template/pre-commit.base.yaml")
@@ -780,7 +718,6 @@ def check_an_update_of_the_template_hooks(
 
 
 def check_what_git_ignores(subtests: pytest.Subtests, project: Path) -> None:
-    # A gate run leaves .coverage and app/__pycache__/, which git must ignore.
     check_ignore = ("git", "-C", project, "check-ignore", "-q")
     with subtests.test("git ignores .env files and what the gate leaves, but tracks .env.example"):
         ignored = (".env", ".env.local", ".coverage", "app/__pycache__/core.pyc")
@@ -821,14 +758,12 @@ def check_the_agentic_version(subtests: pytest.Subtests) -> None:
 
 
 def check_the_harness_against_a_render(subtests: pytest.Subtests, out: Path, agentic: Path) -> None:
-    # Every recorded answer goes in, so a question a release adds renders as answered.
     recorded = (ROOT / ".copier-answers.agentic.yaml").read_text().splitlines(keepends=True)
     answers = out / "self-answers.yaml"
     answers.write_text("".join(line for line in recorded if not line.startswith("_")))
     render = out / "self"
     copier("copy", "--vcs-ref", "HEAD", "--data-file", answers, agentic, render)
     with subtests.test("this repository's harness matches a render of its agentic answers"):
-        # template-agentic seeds renovate.json once (_skip_if_exists), so it is the project's.
         owned = files(render, ".copier-answers.agentic.yaml", "renovate.json")
         assert sorted(path for path in owned if not same_bytes(render / path, ROOT / path)) == []
 
@@ -839,16 +774,15 @@ def run(
     env: dict[str, str] | None = None,
     stdin: str | None = None,
 ) -> str:
-    # Its stderr goes to pytest, which shows it beside the check that failed.
-    return subprocess.run(
+    done = subprocess.run(
         command, cwd=cwd, env=env, input=stdin, stdout=subprocess.PIPE, text=True, check=True
-    ).stdout
+    )
+    return done.stdout
 
 
 def passes(
     *command: str | Path, cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> bool:
-    # Its output goes to pytest, which shows it beside the check that failed.
     return subprocess.run(command, cwd=cwd, env=env, check=False).returncode == 0
 
 
@@ -877,7 +811,6 @@ def make_with(project: Path, target: str, *changes: AbstractContextManager[objec
 
 
 def pre_commit_with(project: Path, file: str, content: str, *arguments: str) -> bool:
-    # Staged, as a commit stages it: gitleaks reads only what is staged.
     with staged(project, file, content):
         return passes("uv", "run", "pre-commit", "run", *arguments, "--files", file, cwd=project)
 
@@ -897,8 +830,17 @@ def written(path: Path, content: str) -> Generator[None]:
 
 
 @contextmanager
+def appended(path: Path, content: str) -> Generator[None]:
+    before = path.read_text()
+    path.write_text(before + content)
+    try:
+        yield
+    finally:
+        path.write_text(before)
+
+
+@contextmanager
 def staged(project: Path, file: str, content: str) -> Generator[None]:
-    # git's index holds the file even when a .gitignore lists it.
     (project / file).write_text(content)
     git(project, "add", "-f", file)
     try:
@@ -918,11 +860,12 @@ def worktree(repository: Path, checkout: Path) -> Generator[Path]:
 
 def files(root: Path, *excluded: str) -> set[Path]:
     found = (path.relative_to(root) for path in root.rglob("*") if not path.is_dir())
-    return {
+    kept = {
         path
         for path in found
         if not any(fnmatch(part, glob) for part in path.parts for glob in excluded)
     }
+    return kept
 
 
 def differences(left: Path, right: Path, *excluded: str) -> list[Path]:
@@ -939,8 +882,8 @@ def same_bytes(left: Path, right: Path) -> bool:
 def text_files(root: Path) -> Iterator[tuple[Path, str]]:
     for path in files(root, ".git"):
         data = (root / path).read_bytes()
-        # A NUL byte marks a binary file, which grep -I, and so each text check, skips.
-        if b"\0" not in data:
+        is_binary = b"\0" in data
+        if not is_binary:
             yield path, data.decode(errors="replace")
 
 
@@ -951,16 +894,9 @@ def type_and_help(copier_yaml: Path) -> list[str]:
     return lines[start : end + 1]
 
 
-def stack(project: Path) -> Stack:
-    return json.loads((project / ".claude/hooks/stack/stack.json").read_text())
-
-
-def stack_parts(project: Path) -> list[str]:
-    return sorted(stack(project)["parts"])
-
-
 def rule_folders(project: Path) -> list[str]:
-    return sorted(path.name for path in (project / ".claude/rules").rglob("*") if path.is_dir())
+    rules = (project / ".claude/rules").rglob("*")
+    return sorted(path.name for path in rules if path.is_dir())
 
 
 def front_matter_paths(rule: Path) -> list[str]:
@@ -970,7 +906,6 @@ def front_matter_paths(rule: Path) -> list[str]:
 
 
 def format_hook_in_a_throwaway_project(places: Path, project: Path) -> Path:
-    # Its only tool is ruff, so the cases never depend on the tested project's own settings.
     checkout = places / "checkout"
     hook = Path(".claude/hooks/stack/format.sh")
     hook_copy = checkout / hook
@@ -986,7 +921,6 @@ def format_hook_in_a_throwaway_project(places: Path, project: Path) -> Path:
 
 
 def after_an_edit(hook: Path, file: Path, content: str) -> str:
-    # Claude Code gives an after-edit hook the edit's input as JSON on stdin.
     file.write_text(content)
     run("bash", hook, stdin=json.dumps({"tool_input": {"file_path": str(file)}}))
     return file.read_text()
@@ -999,7 +933,7 @@ def part_copy(versions: Path, project: Path, parts: str) -> Path:
 
 
 def assert_has_parts(project: Path, parts: list[str]) -> None:
-    assert rule_folders(project) == stack_parts(project) == parts
+    assert rule_folders(project) == parts
     services = "api" in parts or "batch" in parts
     assert (project / ".claude/rules/services.md").is_file() == services
     from_api = ["FAST"] if "api" in parts else []
@@ -1008,7 +942,6 @@ def assert_has_parts(project: Path, parts: list[str]) -> None:
 
 
 def tool_settings(project: Path) -> list[str]:
-    # basedpyright's settings are JSON with comments, each on a line of its own.
     pyright_lines = (project / "basedpyright.base.json").read_text().splitlines(keepends=True)
     pyright_json = "".join(line for line in pyright_lines if not re.match(" *//", line))
     pyright: dict[str, object] = json.loads(pyright_json)
@@ -1024,26 +957,13 @@ def tool_settings(project: Path) -> list[str]:
 def rules_it_names_but_lacks(project: Path) -> list[str]:
     rule_path = re.compile(r"\.claude/rules/[A-Za-z0-9_/-]+\.md")
     named = {rule.group() for _, text in text_files(project) for rule in rule_path.finditer(text)}
-    return sorted(rule for rule in named if not (project / rule).is_file())
+    lacking = (rule for rule in named if not (project / rule).is_file())
+    return sorted(lacking)
 
 
 def files_with_jinja(project: Path) -> list[Path]:
     jinja = re.compile(r"(^|[^$])\{\{|\{%", re.M)
     return [path for path, text in text_files(project) if jinja.search(text)]
-
-
-def decision_on_a_new_file(project: Path, file: Path, content: str) -> str:
-    settings: Settings = json.loads((project / ".claude/settings.json").read_text())
-    hooks = (hook for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
-    (guard,) = (hook["command"] for hook in hooks if "practices/guard.sh" in hook["command"])
-    write = {"tool_input": {"file_path": str(file), "content": content}}
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
-    answer = run("sh", "-c", guard, env=env, stdin=json.dumps(write))
-    if not answer.strip():
-        return "none"
-    hook_answer: HookAnswer = json.loads(answer)
-    decision = hook_answer.get("hookSpecificOutput", Decision())
-    return decision.get("permissionDecision", "none")
 
 
 def assert_installs_hooks(main: Path, hook: Path, checkout: Path, stand_ins: Path) -> None:
@@ -1079,7 +999,6 @@ def block(name: str, lines: int, returned: str) -> str:
 
 
 def twice(lines: int) -> str:
-    # The returns differ, so jscpd's copy ends in its return line, not in the blank lines after.
     return block("total_a", lines, "totals") + "\n\n" + block("total_b", lines, "dict(totals)")
 
 
@@ -1092,7 +1011,6 @@ def unpack(repository: Path, ref: str, folder: Path, *paths: str) -> None:
 
 
 def update_without_conflict(service: Path, release: str) -> None:
-    # Copier updates only a clean tree.
     commit(service, f"before {release}")
     copier("update", "-a", ANSWERS, "--vcs-ref", release, cwd=service)
     conflict = re.compile(r"^<<<<<<< ", re.M)
