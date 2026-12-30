@@ -1,329 +1,91 @@
 import pytest
-from guard import (
+from helpers import (
     APP,
-    EVERY_PART,
+    DOCSTRING,
     IN_TESTS,
     MIGRATION,
-    NO_PART,
-    REMIND,
+    PASSES,
     ROUTER,
-    SILENT,
-    STOP,
     TOOL,
-    answer,
+    broken_rules,
     cases,
-    edit_call,
-    says,
-    write_call,
 )
-from practice import Stack
 
-ARGS = '    """Do the thing.\n\n    Args:\n        x: the thing.\n    """'
-BATCH_CLI = "app/batch/main.py"
-RUN = "def run(task_name: str | None = None):"
-BATCH = Stack(package="app", parts=frozenset({"batch"}))
-API = Stack(package="app", parts=frozenset({"api"}))
-DATABASE = Stack(package="app", parts=frozenset({"database"}))
+COMMAND = "@click.command()\ndef run(task_name: str | None = None):"
 
 
 @pytest.mark.parametrize(
     "docstring",
     cases(
-        ("one-line docstring", '    """Do the thing."""'),
-        ("multi-line docstring", '    """Do the thing.\n\n    Long story.\n    """'),
-        ("single-quote triple docstring", "    '''Do the thing.'''"),
-        ("r-prefixed docstring", '    r"""Match \\d+ digits."""'),
-        ("U-prefixed docstring", '    U"""Do the thing."""'),
-        ("plain-quote docstring", '    "Do the thing."'),
-        ("blank line between def and docstring", '\n    """Do the thing."""'),
-        (
-            "prose that starts with Returns",
-            '    """Returns None when the user has no provider, so callers skip it."""',
-        ),
+        ("one line", '"""Do the thing."""'),
+        ("several lines", '"""Do the thing.\n\n    Long story.\n    """'),
+        ("three single quotes", "'''Do the thing.'''"),
+        ("an r before it", 'r"""Match \\d+ digits."""'),
+        ("plain quotes", '"Do the thing."'),
+        ("a blank line above it", '\n    """Do the thing."""'),
     ),
 )
-def test_a_function_docstring_in_any_form_reminds(docstring: str) -> None:
-    assert answer(edit_call(APP, "def f():", f"def f():\n{docstring}")) == REMIND
+def test_an_internal_docstring_in_any_form_fails(docstring: str) -> None:
+    assert broken_rules(APP, f"def f():\n    {docstring}\n") == DOCSTRING
 
 
 @pytest.mark.parametrize(
-    ("rel", "header", "docstring"),
+    ("path", "text"),
     cases(
-        ("class docstring", APP, "class Plan:", '    """A plan."""'),
-        ("test docstring", IN_TESTS, "def test_x():", '    """Checks x."""'),
+        ("on a module", APP, '"""Service helpers."""\nimport os\n'),
+        ("on a module of the API", ROUTER, '"""User endpoints."""\nimport os\n'),
+        ("on a class", APP, 'class Plan:\n    """A plan."""\n'),
+        ("on a test", IN_TESTS, 'def test_x():\n    """Checks x."""\n'),
+        ("on a migration's function", MIGRATION, 'def upgrade():\n    """Add the table."""\n'),
+        ("on a decorated function", APP, '@cache\ndef f():\n    """Do the thing."""\n'),
+        ("on an attribute", APP, 'class Fee:\n    x: int\n    """The amount in cents."""\n'),
         (
-            "migration function docstring",
-            MIGRATION,
-            "def upgrade() -> None:",
-            '    """Upgrade schema."""',
-        ),
-        ("Args: on a function, which the reminder rules out", APP, "def f(x):", ARGS),
-    ),
-)
-def test_a_docstring_on_internal_code_reminds(rel: str, header: str, docstring: str) -> None:
-    assert answer(edit_call(rel, header, f"{header}\n{docstring}")) == REMIND
-
-
-@pytest.mark.parametrize(
-    ("rel", "header", "docstring"),
-    cases(
-        ("endpoint", ROUTER, "async def get_me():", '    """Return the signed-in user."""'),
-        (
-            "API response model",
-            "app/api/v1/responses.py",
-            "class UserResponse(APIBaseModel):",
-            '    """A user of the team."""',
-        ),
-        (
-            "API request model",
-            "app/api/v1/core/schemas.py",
-            "class TagCreate(APIBaseModel):",
-            '    """A tag to add to an item."""',
-        ),
-        (
-            "enum on the wire",
-            "app/types.py",
-            "class Status(str, Enum):",
-            '    """How urgent an item is."""',
-        ),
-        ("MCP tool", TOOL, "async def list_items():", '    """List the team\'s items."""'),
-        (
-            "MCP tool in a subpackage",
-            "app/api/mcp/tools/guides/case.py",
-            "async def get_guide():",
-            '    """Call this first."""',
-        ),
-        (
-            "MCP output model",
-            "app/api/mcp/responses.py",
-            "class OverviewResponse(MCPBaseModel):",
-            '    """Current net position."""',
-        ),
-        ("batch CLI command", BATCH_CLI, RUN, '    """Run the named batch task."""'),
-        (
-            "Returns: on an MCP tool",
-            TOOL,
-            "async def list_items():",
-            '    """List them.\n\n    Returns:\n        The items.\n    """',
-        ),
-    ),
-)
-def test_a_docstring_on_the_outside_surface_reminds(rel: str, header: str, docstring: str) -> None:
-    assert answer(edit_call(rel, header, f"{header}\n{docstring}")) == REMIND
-
-
-@pytest.mark.parametrize(
-    ("want", "old", "new", "file"),
-    cases(
-        (
-            "under a multi-line signature",
-            REMIND,
-            ") -> int:",
-            ') -> int:\n    """Return x."""',
-            "async def f(\n    x: int,\n) -> int:\n    return x",
-        ),
-        (
-            "bare opening quote already in the file",
-            REMIND,
-            "def f():\n    pass",
-            'def f():\n    """\n    Do the thing.\n    """\n    pass',
-            'SQL = """\nSELECT 1\n"""\n\ndef f():\n    pass',
-        ),
-        (
-            "module docstring under a leading comment",
-            STOP,
-            "import os",
-            '"""Service helpers."""\nimport os',
-            "# Generated by tools/x.py.\nimport os\n",
-        ),
-    ),
-)
-def test_a_docstring_is_found_among_the_lines_around_it(
-    want: str, old: str, new: str, file: str
-) -> None:
-    assert answer(edit_call(APP, old, new, file)) == want
-
-
-@pytest.mark.parametrize(
-    ("want", "old", "new"),
-    cases(
-        (
-            "contract moved into the docstring",
-            REMIND,
-            "# Callers must hold the user lock.\ndef f():",
-            'def f():\n    """Callers must hold the user lock."""',
-        ),
-        (
-            "old docstring moves into a class",
-            SILENT,
-            'def f():\n    """Do the thing."""\n    pass',
-            'class A:\n    def f():\n        """Do the thing."""\n        pass',
-        ),
-    ),
-)
-def test_moved_text_reminds_only_when_it_becomes_a_docstring(want: str, old: str, new: str) -> None:
-    assert answer(edit_call(APP, old, new)) == want
-
-
-@pytest.mark.parametrize(
-    ("want", "rel", "content"),
-    cases(
-        ("module docstring, new file", STOP, APP, '"""Service helpers."""\nimport os\n'),
-        (
-            "module docstring in a router",
-            STOP,
-            ROUTER,
-            '"""User endpoints."""\nfrom fastapi import APIRouter\n',
-        ),
-        (
-            "migration module docstring (Alembic's message)",
-            SILENT,
-            MIGRATION,
-            '"""add x\n\nRevision ID: abc123\nRevises: def456\n"""\nfrom alembic import op\n',
-        ),
-    ),
-)
-def test_a_module_docstring_stops_unless_the_file_is_a_migration(
-    want: str, rel: str, content: str
-) -> None:
-    assert answer(write_call(rel, content)) == want
-
-
-@pytest.mark.parametrize(
-    ("want", "stack"),
-    cases(
-        ("no part: a module docstring in database/versions", STOP, NO_PART),
-        ("database alone: a migration module docstring", SILENT, DATABASE),
-    ),
-)
-def test_a_migration_module_docstring_needs_the_database_part(want: str, stack: Stack) -> None:
-    migration = '"""add x\n\nRevision ID: abc123\n"""\nfrom alembic import op\n'
-    assert answer(write_call(MIGRATION, migration), stack) == want
-
-
-@pytest.mark.parametrize(
-    "assignment",
-    cases(
-        ("SQL assigned to a name", 'SQL = """\nSELECT 1\n"""'),
-        ("text ending on a colon line", 'GUIDE = """\\\nSteps:\n"""'),
-        ("text with a markdown heading", 'GUIDE = """\n# Heading\n"""'),
-        ("text with a Returns: line", 'GUIDE = """\nReturns:\n"""'),
-    ),
-)
-def test_a_string_assigned_to_a_name_is_silent(assignment: str) -> None:
-    assert answer(edit_call(APP, "x = 1", f"{assignment}\nx = 1")) == SILENT
-
-
-@pytest.mark.parametrize(
-    ("rel", "old", "new", "file"),
-    cases(
-        (
-            "string argument on its own line",
+            "in the middle of a body",
             APP,
-            "    y = f()",
-            '    y = cur.execute(\n        """\n        SELECT 1\n        """\n    )',
-            "def f():\n    y = f()",
+            'def f():\n    x = 1\n    """Hold the lock."""\n    g(x)\n',
         ),
-        (
-            "f-string argument",
-            APP,
-            "    y = f()",
-            '    raise ValueError(\n        f"""bad {y}"""\n    )',
-            "def f():\n    y = f()",
-        ),
-        (
-            "test data string",
-            IN_TESTS,
-            "    rows = parse(x)",
-            '    rows = parse("""\n    a,b\n    """)',
-            "def test_x():\n    rows = parse(x)",
-        ),
+        ("above a function", APP, 'x = 1\n"""Callers must hold the lock."""\ndef f(): ...\n'),
+        ("on a helper of the API", ROUTER, 'def _offer(load):\n    """Build the offer."""\n'),
+        ("on a helper of the MCP tools", TOOL, 'def check(names):\n    """Refuse a name."""\n'),
     ),
 )
-def test_a_string_passed_to_a_call_is_silent(rel: str, old: str, new: str, file: str) -> None:
-    assert answer(edit_call(rel, old, new, file)) == SILENT
+def test_a_docstring_on_internal_code_fails(path: str, text: str) -> None:
+    assert broken_rules(path, text) == DOCSTRING
 
 
 @pytest.mark.parametrize(
-    ("header", "string"),
+    ("path", "header"),
     cases(
-        ("f-string where a docstring would go", "def f(x):", '    f"""{x}"""'),
-        ("bytes where a docstring would go", "def f():", '    b"""raw"""'),
+        ("endpoint", ROUTER, '@router.get("/me")\nasync def get_me():'),
+        ("API response model", "app/api/v1/responses.py", "class UserResponse(APIBaseModel):"),
+        ("API request model", "app/api/v1/core/schemas.py", "class TagCreate(APIBaseModel):"),
+        ("API type", "app/api/v1/types.py", "class Locale(StrEnum):"),
+        ("shared type", "commons/types.py", "class Currency(StrEnum):"),
+        ("MCP tool", TOOL, "@mcp.tool\nasync def list_items():"),
+        ("MCP tool in a subpackage", "app/api/mcp/tools/a/b.py", "@mcp.tool\ndef get_guide():"),
+        ("MCP output model", "app/api/mcp/responses.py", "class Overview(MCPBaseModel):"),
+        ("batch command", "app/batch/main.py", COMMAND),
+        ("command in any other file", "tools/case.py", COMMAND),
+        ("command group", "app/research/cli.py", '@cli.group("jobs")\ndef jobs():'),
+        ("Typer app's callback", "tools/case.py", "@app.callback()\ndef main():"),
     ),
 )
-def test_an_f_string_or_bytes_under_a_def_line_is_silent(header: str, string: str) -> None:
-    assert answer(edit_call(APP, header, f"{header}\n{string}")) == SILENT
+def test_a_docstring_with_a_reader_outside_the_code_passes(path: str, header: str) -> None:
+    assert broken_rules(path, f'{header}\n    """List the items of the team."""\n') == PASSES
+
+
+def test_the_message_of_a_migration_passes() -> None:
+    assert broken_rules(MIGRATION, '"""add x\n\nRevision ID: abc123\n"""\nimport os\n') == PASSES
 
 
 @pytest.mark.parametrize(
-    ("phrase", "stack", "rel", "old", "new"),
+    "text",
     cases(
-        (
-            "Args: on an MCP tool, which fastmcp reads",
-            "the Args: section becomes the parameter descriptions",
-            EVERY_PART,
-            TOOL,
-            "async def list_items(x):",
-            f"async def list_items(x):\n{ARGS}",
-        ),
-        (
-            "no part: an endpoint's docstring gets the reminder for internal code",
-            "prefers code that explains itself",
-            NO_PART,
-            ROUTER,
-            "async def get_me():",
-            'async def get_me():\n    """Return the signed-in user."""',
-        ),
-        (
-            "batch: the CLI docstring's reader is --help",
-            "(--help)",
-            BATCH,
-            BATCH_CLI,
-            RUN,
-            f'{RUN}\n    """Run the named batch task."""',
-        ),
-        (
-            "api: the MCP tool's reader is the MCP client",
-            "(the MCP client)",
-            API,
-            TOOL,
-            "async def list_items():",
-            'async def list_items():\n    """List the team\'s items."""',
-        ),
+        ("assigned to a name", 'SQL = """\nSELECT 1\n"""'),
+        ("passed to a call", 'cur.execute(\n    """\n    SELECT 1\n    """\n)'),
+        ("an f-string where a docstring would go", 'def f(x):\n    f"""{x}"""'),
+        ("bytes where a docstring would go", 'def f():\n    b"""raw"""'),
     ),
 )
-def test_message_says(phrase: str, stack: Stack, rel: str, old: str, new: str) -> None:
-    assert phrase in says(edit_call(rel, old, new), stack)
-
-
-@pytest.mark.parametrize(
-    ("phrase", "stack", "rel", "old", "new"),
-    cases(
-        (
-            "no part: the module docstring stop names no migration",
-            "Alembic",
-            NO_PART,
-            APP,
-            "import os",
-            '"""Service helpers."""\nimport os',
-        ),
-        (
-            "batch: the CLI docstring's reminder asks for no API error code",
-            "ERR_",
-            BATCH,
-            BATCH_CLI,
-            RUN,
-            f'{RUN}\n    """Run the named batch task."""',
-        ),
-        (
-            "Args: on an endpoint gets no word on fastmcp",
-            "the Args: section",
-            EVERY_PART,
-            ROUTER,
-            "async def get_me(x):",
-            f"async def get_me(x):\n{ARGS}",
-        ),
-    ),
-)
-def test_message_leaves_out(phrase: str, stack: Stack, rel: str, old: str, new: str) -> None:
-    assert phrase not in says(edit_call(rel, old, new), stack)
+def test_any_other_string_passes(text: str) -> None:
+    assert broken_rules(APP, text) == PASSES

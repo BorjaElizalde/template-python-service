@@ -6,7 +6,7 @@ line-length = 100
 extend-exclude = ["*.ipynb"]
 
 [lint]
-# Preview rules run only when named in `select`; PLC2701 is the one named.
+# Preview rules run only when `select` names them by their full code, as it does the PL ones.
 preview = true
 explicit-preview-rules = true
 select = [
@@ -22,6 +22,8 @@ select = [
     "S112",  # try-except-continue
     "G004",  # f-string in a log call
     "PLC2701",  # private name imported from another module
+    "PLR1702",  # too many nested blocks
+    "C901",  # too many paths through a function
     "B",  # flake8-bugbear
     "UP",  # pyupgrade
 {%- if 'api' in parts %}
@@ -46,11 +48,17 @@ select = [
 # rule off, an Any that must stay takes one skipped check, not two.
 # Tried a narrower type, the rule's documented fix, but where one fits, reportExplicitAny asks for
 # it too.
+# RET504: it rejects a value that gets a name just before its return, but on a long value that name
+# tells the reader what the function returns.
+# Tried returning the value directly, the rule's documented fix, but a return that spans several
+# lines is hard to read.
+# Tried annotating the name, which the rule accepts, but the annotation repeats the type that the
+# function's signature already gives.
 # TRY003: most raises have a message of their own, written where the error happens, which is
 # where a reader looks for it.
 # Tried an exception class that builds its message, the rule's documented fix, but each raise
 # would then need a class that only it raises.
-ignore = ["ANN401", "TRY003"]
+ignore = ["ANN401", "RET504", "TRY003"]
 # ERA001: jscpd's markers, `# jscpd:ignore-start` and `# jscpd:ignore-end`, parse as Python, so
 # eradicate reads them as commented-out code; it never reads a comment that starts with a task tag
 # as code. The other task tags are ruff's defaults.
@@ -72,6 +80,12 @@ task-tags = ["TODO", "FIXME", "XXX", "jscpd"]
 
 [lint.flake8-tidy-imports.banned-api."typing.cast"]
 msg = "cast hides a type error from basedpyright: narrow the type, or validate the data"
+
+[lint.pylint]
+max-nested-blocks = 3
+
+[lint.mccabe]
+max-complexity = 10
 
 [lint.flake8-bandit]
 check-typed-exception = true

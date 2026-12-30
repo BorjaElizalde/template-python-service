@@ -16,7 +16,7 @@ MAIN_CHECKOUT := $(shell common=$$(git rev-parse --path-format=absolute --git-co
   { git -C "$$common" rev-parse --show-toplevel 2>/dev/null || \
   git worktree list --porcelain | sed -n '1s/^worktree //p'; })
 
-.PHONY: lint lint-check typecheck security duplication test gate
+.PHONY: lint lint-check typecheck security duplication practices test gate
 
 # A Copier task would install the hooks on copy, but Copier then refuses each Renovate update:
 # Mend's Renovate app never passes --trust. The hook runs the .venv of the checkout it was
@@ -53,6 +53,16 @@ duplication: ## Fail on a block of code written twice, with jscpd.
 	  "that must stay goes between # jscpd:ignore-start and # jscpd:ignore-end, with its reason" \
 	  "(.claude/rules/). No jscpd? uv add --dev jscpd"; exit 1; }
 
+# The template's own checks, from its repository at the release that the project's answers record.
+# uvx ignores the project's Python and takes the newest one, so the target names it.
+template_answer = $(shell sed -n "s/^$(1): '\{0,1\}\([^']*\)'\{0,1\}$$/\1/p" .copier-answers.python-service.yaml)
+PRACTICES = git+$(call template_answer,_src_path)@$(call template_answer,_commit)\#subdirectory=practices
+REQUIRES_PYTHON = $(shell sed -n "s/^requires-python *= *[\"']\([^\"']*\).*/\1/p" pyproject.toml)
+
+practices: ## Check the rules on comments, docstrings, skipped checks and long statements.
+	@uvx --quiet --python '$(REQUIRES_PYTHON)' '$(PRACTICES)' $(PYTHON_FILES) \
+	  pyproject.toml .pre-commit-config.yaml Makefile
+
 # No tests/ skips pytest. An empty tests/ still fails it, with exit 5: a mistake, not a choice.
 test: ## Run pytest with coverage, or skip it when there is no tests/ folder.
 ifeq ($(wildcard tests),)
@@ -61,5 +71,5 @@ else
 	uv run pytest tests/ -v --cov
 endif
 
-gate: lint-check typecheck security duplication test ## Run every local check.
+gate: lint-check typecheck security duplication practices test ## Run every local check.
 	@echo "All gate checks passed!"
