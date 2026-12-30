@@ -12,6 +12,3 @@ paths:
 
 ## Module Imports
 - `batch/main.py` is the batch tasks' composition root
-
-## Docstrings
-- The `batch/main.py` CLI command has an outside-facing docstring: `--help` shows it

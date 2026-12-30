@@ -1,0 +1,16 @@
+[project]
+name = "practices"
+version = "0"
+description = "The Python practice checks that make gate runs in each project of this template."
+requires-python = ">=3.14"
+
+[project.scripts]
+practices = "practices.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+# By default, uv looks at pyproject.toml alone, so `uvx ./practices` would run an old build.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]

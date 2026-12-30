@@ -1,11 +1,11 @@
-<!-- This README says only what a person runs, edits and deletes to use the template. How a
-template file works inside goes in that file's header comment. -->
+<!-- This README says only what a person runs, edits and deletes to use the template. -->
 # template-python-service
 
 A [Copier](https://copier.readthedocs.io/) template that sets up agentic coding in a Python
 service. Each release bundles the Claude Code harness of `template-agentic` and adds the Python
-layer: the Python rules and practice checks, a ruff format hook, `make gate`, which CI runs,
-commit hooks, and the ruff, basedpyright and jscpd settings every Python service shares.
+layer: the Python rules, a ruff format hook, `make gate`, which CI runs, commit hooks, and the
+ruff, basedpyright and jscpd settings every Python service shares. The gate also runs the checks in
+`practices/`, which `uvx` fetches from this repository at the project's release.
 
 ## Set up the machine
 
@@ -138,4 +138,3 @@ under a name the template doesn't use is the project's, and an update keeps it.
   `claude` or from an IDE does not, and `.claude/settings.local.json` can't override its values. A
   hook that must run in every session, however it starts, goes in a plugin of the project's own: a
   folder under `.claude/skills/` with `.claude-plugin/plugin.json` and `hooks/hooks.json`.
-- **Practice checks**: a project can't add its own yet. Ask for it in the template.

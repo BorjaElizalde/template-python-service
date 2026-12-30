@@ -19,6 +19,7 @@ paths:
   migration's assumptions by construction.
 - PostgreSQL refuses `ALTER COLUMN ... TYPE` on a column any view selects from — a revision
   changing such a column's type must inline `DROP VIEW IF EXISTS <view>` first.
-- A revision in `database/versions/` has a module docstring, the one exception to the rule on
-  module docstrings: `alembic history` shows it as the revision message.
+- A revision in `database/versions/` has a module docstring, the one module that has one:
+  `alembic history` shows it as the revision message. The comments and docstrings that Alembic
+  itself writes into a revision may stay.
 - The duplication check skips `database/`: a revision keeps its own copy of the code it runs.
