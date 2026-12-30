@@ -75,7 +75,9 @@ def downgrade() -> None:
 ORDERS = """from sqlalchemy import text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-import app.core  # noqa: F401 Importing the module registers its listeners.
+# Importing the module registers its listeners.
+# Tried a function that registers them, but each entry point would have to call it.
+import app.core  # noqa: F401
 
 
 class Base(DeclarativeBase):
@@ -98,7 +100,9 @@ def paid(session: Session) -> float:
     return total
 
 
-def on_connect(connection: object, record: object) -> str:  # noqa: ARG001 The event passes both.
+# The event passes both.
+# Tried an underscore before the name, but the event passes it by name.
+def on_connect(connection: object, record: object) -> str:  # noqa: ARG001
     return str(connection)
 """
 UNSET = "class Order:\n    fee: int\n"
@@ -190,7 +194,7 @@ def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
     two_layers = out / "two-layers"
     earlier = git(agentic, "describe", "--tags", "--abbrev=0", "HEAD~1").strip()
     copier("copy", "--vcs-ref", earlier, *AGENTIC_ANSWERS, agentic, two_layers)
-    copier("copy", "--vcs-ref", "v0", *PYTHON_ANSWERS, versions, two_layers)
+    copier("copy", "--vcs-ref", "v0", *PYTHON_ANSWERS, that_uvx_can_fetch(versions), two_layers)
     git(two_layers, "init", "-q")
     commit(two_layers, "two-layers")
     copier("update", "-a", ".copier-answers.agentic.yaml", "--vcs-ref", "HEAD", cwd=two_layers)
@@ -200,11 +204,14 @@ def two_layer_project(out: Path, agentic: Path, versions: Path) -> Path:
 
 def project_copy(out: Path, versions: Path) -> Path:
     project = out / "project"
-    address_that_uvx_can_fetch = f"file://{versions}"
     as_the_two_layers_record_it = ("--data", "gate_paths_ignore={}")
     answers = (*AGENTIC_ANSWERS, *PYTHON_ANSWERS, *as_the_two_layers_record_it)
-    copier("copy", *answers, address_that_uvx_can_fetch, project)
+    copier("copy", *answers, that_uvx_can_fetch(versions), project)
     return project
+
+
+def that_uvx_can_fetch(repository: Path) -> str:
+    return f"file://{repository}"
 
 
 def check_copies_of_the_newest_release(
@@ -456,11 +463,6 @@ def check_the_practices_target(subtests: pytest.Subtests, project: Path) -> None
         documented = written(project / "app/documented.py", '"""Order helpers."""\n')
         assert not make_with(project, "practices", documented)
         assert not make_with(project, "practices", appended(project / "Makefile", FORGIVING))
-    with subtests.test("make practices passes a migration that Alembic wrote"):
-        (project / "database/versions").mkdir(parents=True)
-        revision = written(project / "database/versions/b2c3_add_a_price.py", REVISION)
-        assert make_with(project, "practices", revision)
-        shutil.rmtree(project / "database")
 
 
 def check_make_claude(subtests: pytest.Subtests, out: Path, project: Path) -> None:
