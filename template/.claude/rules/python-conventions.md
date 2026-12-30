@@ -15,9 +15,6 @@ paths:
   behaviour). Never guard what our own code guarantees: input a model has validated, a value the
   database forbids, data another of our services always produces. The same goes for an `if` that
   checks for such a case, like a zero or an empty dataframe our own code never passes
-- Every except outside `tests/` says why it earns its keep in a one-line comment, on the except
-  line or directly above or below it: the failure that can really happen there and why handling
-  it beats the boundary. If no such sentence holds, remove the except
 
 ## Logging
 - Boundary-only logging: log at the boundaries and in exception handlers. Not inside business
@@ -29,21 +26,23 @@ paths:
 - Use async log methods (`await log.ainfo()`, `await log.aerror()`) in async code, sync methods in
   sync code
 
-## Docstrings
+## Docstrings and comments
 - Outside-facing docstrings, for a reader outside the code, such as a CLI command's `--help`:
   write them for that reader, in one to three sentences: what it does for them, what to send, what
   comes back, and which errors come back. No internals (tables, sessions, transactions, internal
   steps, other modules, history)
-- Functions, methods, classes and tests may have a docstring, at a very high bar: one or two
-  sentences on why it exists or how a caller must use it (a contract to respect, a required order
-  of calls, a side effect to expect), and only when a reader can't tell that from the code and the
-  name. Nothing the code or the name already says. A contract callers must respect goes in the
-  function's or class's docstring
+- Internal code has no docstring: no module, class, attribute, function, method or test. A string
+  that stands alone counts as one
+- A Python file, a test included, has no comment except a tool's directive, such as `# noqa`, and
+  the reason for a skipped check
+- Say the rest with a name, a type, a smaller function or a test, or leave it out. Only a fact
+  that a later session needs and that no code can show, such as how a provider behaves, goes in
+  a rule file: the project's own one for that topic in `.claude/rules/`, or a new one
+- `make practices`, a step of `make gate`, fails on each internal docstring and comment in the
+  project, old ones included. A body left empty gets `pass`, or `...` in a Protocol or abstract
+  stub
 - No docstring lists parameters, return values or exceptions (`Args:`, `Returns:`, `Raises:`,
   `:param`): the signature and its types already say that
-- No module docstrings
-- A docstring that fails its bar keeps only what passes it, as a docstring or a one-line comment
-  where it applies. A body left empty gets `pass`, or `...` in a Protocol or abstract stub
 
 ## Duplicated Code
 - Fix each copy jscpd lists in this order: first delete the copy that should not exist; else call
@@ -60,6 +59,11 @@ paths:
   creating a parallel definition
 - Never write a `def` inside another function, except a test's fake that records into the test's
   own variables, such as a stand-in passed to `monkeypatch`
+- The condition of an `if` or a `while`, what a `for` loops over and the value of a `return` each
+  fit on the line of their statement and do at most 5 operations, such as calls, comparisons, `and`s
+  and `or`s. Give a more loaded one, or the steps to it, a name that says what it is, on the lines
+  before, and use the name. One that must not run earlier, as in an `elif` or a `while`, goes in a
+  small function with such a name
 - Outside `tests/`, JSON from another system goes straight into a Pydantic model that declares only
   the fields the code reads
 

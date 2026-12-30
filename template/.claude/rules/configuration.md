@@ -25,10 +25,10 @@ These are bright lines, not preferences.
 2. **Is the value the same in every environment?** Then it goes in `configs/default`
    ONCE. Environment overlays (`configs/<env>/`) carry only true deltas — hosts, secrets,
    env-specific allowlists. Identical blocks in two env files is a defect.
-3. **Defaults:** safe-empty on the model; `configs/default` documents the real value with
-   a "why" comment. Env files DEEP-MERGE over default per key (`merge()`), so a sparse
-   overlay is correct — but a new REQUIRED key must have a safe value in `default`, or
-   every env silently inherits an unsafe one.
+3. **Defaults:** safe-empty on the model; `configs/default` holds the real value. Env
+   files DEEP-MERGE over default per key (`merge()`), so a sparse overlay is correct — but
+   a new REQUIRED key must have a safe value in `default`, or every env silently inherits
+   an unsafe one.
 
 Feature settings — including protocol-ish values like OAuth scopes or trusted proxy
 ranges — belong on the feature's config model, not in constants modules and not on launch
