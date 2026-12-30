@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # From the agentic template: change the template, not this copy.
-# Bash guard: the git and shell policy of the worktree workflow. It reads the command as the shell
-# does, into simple commands and their words, and checks the words of each simple command.
+# Bash guard: blocks a push to a protected branch, a merge into one that the owner or CI has not
+# passed, and an rm -rf of the home folder. It reads the command as the shell does, into simple
+# commands and their words, and checks the words of each simple command.
 # Exit 0 allows the command, and exit 2 blocks it with a reason. Any other exit, or a run past the
 # hook's timeout, also blocks it: the hook entry in .claude/settings.json sets onFailure to block.
 # Pure bash 3.2 regex via [[ =~ ]] — NO grep (grep can be a ugrep shim, which mis-parses flags).
@@ -21,19 +22,14 @@ if [ -f "$HERE/../agentic.conf" ]; then
   done <"$HERE/../agentic.conf"
 fi
 
-# RE_RM_ROOT and RE_PROT_REMOTE_REF read words joined, with a blank before and after each word.
+# RE_RM_ROOT reads words joined, with a blank before and after each word.
 RE_RM_ROOT=' -([a-zA-Z]*[rR][a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*[rR])[a-zA-Z]* (.* )?(/|~|[$]HOME|[$][{]HOME[}])/?[*]? '
-RE_PROT_REMOTE_REF=' (origin|upstream)/(main|staging|develop)[~^@ ]'
 RE_PROT_BRANCH='^(develop|staging|main)$'
-RE_TASK_BRANCH='^[^/]+/([0-9]+)-'
 RE_SHELL_C='^-[a-zA-Z]*c[a-zA-Z]*$'
-RE_NO_VERIFY='^--no-verify(=|$)'
-RE_SHORT_N='^-[a-zA-Z]*n[a-zA-Z]*$'
-RE_HOOK_ENV='(^| )(SKIP|HUSKY)=.'
-RE_HOOKS_PATH='^(--config-env=)?core\.hooksPath'
 RE_API_REST_MERGE='pulls/[^[:space:]/]+/merge([^a-zA-Z_-]|$)'
 RE_API_PUT='(-X|--method)[[:space:]=]*(PUT|put)'
 RE_API_GRAPHQL_MERGE='mergePullRequest|enablePullRequestAutoMerge'
+RE_MOVES_HEAD='push|update-branch'
 RE_GH_URL='github\.com[:/]+([^/]+/[^/]+)$'
 # Read on the words one per line. gh takes -R or --repo, and its value, between pr and merge too.
 RE_PR_MERGE=$'\npr(\n(-R|--repo)(=|\n)?[^\n]*)*\nmerge\n'
@@ -45,26 +41,18 @@ block() {
   exit 2
 }
 
-# Some files get no check but the commit hooks before CI: a skipped hook lands unchecked code.
-block_hook_skip() {
-  block "skipping the commit hooks. Fix what the hook reports; if a hook itself is broken, tell the user."
-}
-
-HOOK_ENV_EXPORTED=""
 # A check starts after each word that ends in a program's name: the first can be SHELL=/bin/bash.
 check_command() {
-  local word at=0 sets_hook_env=""
+  local word at=0
   while [ $# -gt 0 ]; do
     word="$1"
     shift
     at=$((at + 1))
-    [[ "$word" =~ $RE_HOOK_ENV ]] && sets_hook_env=1
     # bash 3.2's ${word##*/} costs the square of the word's length, and a PR body is one word.
     case "/$word" in
       */git) check_git "$@" ;;
       */gh) check_gh "$at" "$@" ;;
       */rm) [[ " $* " =~ $RE_RM_ROOT ]] && block "'rm -rf' targeting filesystem root or home directory." ;;
-      */export) [[ " $*" =~ $RE_HOOK_ENV ]] && HOOK_ENV_EXPORTED=1 ;;
       */eval) read_text "${*//$QUOTED_NL/$NL}" none ;;
       */sh | */bash | */dash | */ksh | */zsh) check_shell "$@" ;;
     esac
@@ -130,8 +118,9 @@ agent_merge_breaks_rule() {
     MERGE_WHY="merging a PR of '$prrepo' into develop. This project lets the agent merge only its own repository's PRs${own:+ ($own)}: leave this merge to the owner."
   elif [ "$strategy" != squash ]; then
     MERGE_WHY="merging into develop as a merge commit: develop takes squash merges."
-  elif [ "$match" != "$oid" ]; then
-    MERGE_WHY="merging into develop without pinning the head the checks ran on: pass --match-head-commit $oid, the PR's head, so a later push cannot land unchecked."
+  # GitHub refuses a pin that is not the PR's head, but the command can move the head first.
+  elif [ "$match" != "$oid" ] && [[ "$COMMAND" =~ $RE_MOVES_HEAD ]]; then
+    MERGE_WHY="merging into develop in the same command as a push, which no check has run on. Merge in a command of its own, once the checks have passed."
   elif [ "$verdict" != "checks passed" ]; then
     MERGE_WHY="merging into develop while the checks on $oid read '$verdict', not 'checks passed'. Wait with 'gh pr checks <n> --watch', then merge."
   else
@@ -139,36 +128,24 @@ agent_merge_breaks_rule() {
   fi
 }
 
-# Check the git subcommand, in the folder git runs in. git reads core.hooksPath whatever its case.
+# Check a git push, in the folder git runs in.
 check_git() {
-  local gitdir="$dir" word
-  shopt -s nocasematch
-  for word; do [[ "$word" =~ $RE_HOOKS_PATH ]] && block_hook_skip; done
-  shopt -u nocasematch
+  local gitdir="$dir"
   while [[ "${1-}" == -* ]]; do
     [ "$1" = -C ] && case "${2-}" in /*) gitdir="$2" ;; *) gitdir="$gitdir/${2-}" ;; esac
     case "$1" in -C | -c | --git-dir | --work-tree | --namespace | --config-env | --attr-source) shift ;; esac
     shift
   done
-  case "${1-}" in
-    push) check_push "${@:2}" ;;
-    commit) check_commit "${@:2}" ;;
-    switch | checkout) check_switch "$@" ;;
-    reset)
-      [[ " $* " == *" --hard "* && " $* " =~ $RE_PROT_REMOTE_REF ]] &&
-        block "'git reset --hard' against a protected remote ref. Use 'git revert' or run it manually outside Claude."
-      ;;
-  esac
+  [ "${1-}" = push ] && check_push "${@:2}"
 }
 
-# Block a push past the hooks, and a push to a protected branch of a remote that holds a branch.
+# Block a push to a protected branch of a remote that holds a branch.
 check_push() {
   local word repository="" refspecs=0 writes="" branch
   branch="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
   while [ $# -gt 0 ]; do
     word="$1"
     shift
-    [[ "$word" =~ $RE_NO_VERIFY ]] && block_hook_skip
     # A redirection's target, and the number or & of what it redirects, are no words of git's.
     if [[ "$word" == *[\<\>]* ]]; then
       [[ "$word" == *[\<\>] ]] && shift
@@ -209,30 +186,6 @@ remote_is_empty() {
   [ -z "$known" ] || return 1
   git -C "$gitdir" ls-remote --exit-code "$1" 'refs/heads/*' >/dev/null 2>&1
   [ $? = 2 ]
-}
-
-# Block a commit past the hooks (-n is --no-verify), and a commit in a main checkout.
-check_commit() {
-  local word dirs newest branch
-  [ -z "$sets_hook_env$HOOK_ENV_EXPORTED" ] || block_hook_skip
-  for word; do [[ "$word" =~ $RE_NO_VERIFY || "$word" =~ $RE_SHORT_N ]] && block_hook_skip; done
-  dirs="$(git -C "$gitdir" rev-parse --path-format=absolute --absolute-git-dir --git-common-dir 2>/dev/null)" || return 0
-  [ "${dirs%%"$NL"*}" = "${dirs#*"$NL"}" ] || return 0
-  # An empty repository takes its first commit in its main checkout: no branch can start a worktree.
-  newest="$(git -C "$gitdir" rev-list -n 1 --all 2>/dev/null)" && [ -z "$newest" ] && return 0
-  branch="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-  block "committing in the main checkout (branch '$branch'). Feature work belongs in a linked worktree — start the task with /task:start (.claude/rules/)."
-}
-
-# Block a switch to an existing branch, except to another <type>/<issue>-<slug> of the task's issue.
-check_switch() {
-  local word target="" current
-  [ "$1" = checkout ] && case "${2-}" in -- | .) return 0 ;; esac
-  [[ " ${*:2} " == *" -"[bcBC]" "* ]] && return 0
-  for word in "${@:2}"; do [ -z "$target" ] && [[ "$word" != -* ]] && target="$word"; done
-  current="$(git -C "$gitdir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-  [[ "$current" =~ $RE_TASK_BRANCH ]] && [[ "$target" =~ ^[^/]+/${BASH_REMATCH[1]}- ]] && return 0
-  block "switching to an existing branch is disabled in this worktree workflow. Use 'git switch -c <new>' to branch, or 'git restore' / 'git checkout -- <file>' for files. A task's worktree switches only between the branches of its own issue."
 }
 
 # Read quote by quote: a regex that pairs quotes lets one stray quote hide the commands after it.

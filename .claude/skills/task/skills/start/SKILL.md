@@ -4,8 +4,13 @@ description: Use to start, open or resume the session of any task or subagent â€
 allowed-tools: Bash(bash:*)
 ---
 
-Every subagent session belongs to one issue in BorjaElizalde/template-python-service and works in its own worktree.
-The same steps start a new task and pick up an existing one.
+We use GitHub issues in BorjaElizalde/template-python-service to keep track of the work, and an issue is the smallest
+piece of it. Each issue describes one problem. When somebody starts on that problem, the issue gets
+its own agent, with its own session and its own worktree. That agent finds the solution, builds it
+and opens the PR that closes the issue.
+
+The steps below start that agent. They are the same for a new issue and for one that already has
+some work done.
 
 1. Find the issue. Given a number, use it. Otherwise search the open issues with
    `gh issue list -R BorjaElizalde/template-python-service --state open --search "<keywords>"` and reuse one that
@@ -36,45 +41,32 @@ The same steps start a new task and pick up an existing one.
 
 ## Write an issue
 
-An issue states the problem; the task that starts from it decides what solves the problem, finds
-the solution and, before it builds, posts its plan as the issue's pinned comment, headed `Plan`;
-the PR that closes the issue states the solution. A reader who has only the issue must see why the
-work exists and whether it is worth doing. The session reads it to find the simplest design, and
-to find its way back when a design fails: a problem leaves it free to do both, where a prescribed
-solution ties it to one design.
+Two readers depend on your issue. The first is the owner, who reads it to decide whether the problem
+is worth solving. The second is the agent that will solve it. It wasn't part of the conversation you
+just had, so the issue is all it knows when it starts.
 
-So an issue holds no part of a solution and no outcome that the result must meet: no design, no
-change to make, no option tried and no advice on how to build it. The owner's decisions are the
-one exception.
+Write it for the owner, the way the writing rule in `.claude/rules/` explains. Tell them what the
+thing is and what is wrong with it. Then tell them who that affects, what it costs them, and how you
+know, for example from an error or a number you measured.
 
-A piece of a task's stack is no such issue: it is a sub-issue that holds part of the task's plan,
-and the task's own session writes it.
+Describe the problem, and leave the solution to the agent. It will study the code and look for the
+simplest design, and an issue that already proposes one makes it harder to find a better one. What
+the owner has already decided is different, because the agent has to follow it. Quote that in the
+owner's own words under the heading `## The owner's decisions`. Quote each decision once, and only
+if it still holds.
 
-The title names the problem in a few words and at most 40 characters, so that the task's branch,
-session and status line show it whole, and leaves the description to the body: "A restart wipes a
-task's input files", not the step "Move task inputs out of /tmp".
+Then think about what the agent can't find out by itself. It can read the code and search the web,
+so you don't have to list files and lines for it. But it can't know what you learned when you tried
+something, so write that down as well. The owner doesn't need it to decide, so put it at the very
+end in a `<details>` block, which GitHub shows folded. Don't point to a file in a scratchpad, `/tmp`
+or `/private/tmp`, because a restart deletes those files.
 
-The body opens with the first part below. The other two follow, in this order, only when there is
-something to put in them:
+Give the issue a title of at most 40 characters, because the branch, the session and the status line
+all show it. Let it name the problem and not the fix: "A restart wipes a task's input files", rather
+than "Move task inputs out of /tmp".
 
-```markdown
-## Problem
-What is wrong or missing today, whom it costs and how, and the evidence: `file:line`, an issue,
-an error, a number, the owner's words quoted.
-
-## The owner's decisions
-Only what the owner decided, quoted in the owner's words, which the session follows.
-
-## Findings
-What an earlier discussion found out about the problem, so the session does not find it again.
-```
-
-The issue is the session's whole brief: it sees nothing of the conversation that started it, so
-every decision the owner took and every finding goes in the body. Never point a task at a
-scratchpad, `/tmp` or `/private/tmp` path: a restart wipes them, and a consumer project lost a
-task's input files that way. What a task needs goes in the issue, or the task rebuilds it.
-
-Write an issue, or a comment written the same way, as the writing rule in `.claude/rules/` says.
+When a solution is too large for one PR, the agent splits it and gives each part an issue of its
+own. Those parts come from its plan, so they don't need any of this.
 
 ## Issues that must wait
 

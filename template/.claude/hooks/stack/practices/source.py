@@ -3,14 +3,11 @@ import ast
 import io
 import re
 import tokenize
-from collections.abc import Iterable
 from dataclasses import dataclass
-
-from practice import Edit
 
 # A comment that tells a tool something, rather than a reader.
 DIRECTIVE = re.compile(
-    r"#\s*((fmt|type|pyright|ruff|jscpd):|(noqa|nosec|pragma|gitleaks:allow)\b)|#!", re.IGNORECASE
+    r"#\s*(fmt|noqa|type|pyright|nosec|pragma|ruff|jscpd|gitleaks:allow)\b|#!", re.IGNORECASE
 )
 QUOTED = re.compile(r"\"(\\.|[^\"\\])*\"|'(\\.|[^'\\])*'")
 
@@ -53,36 +50,20 @@ def text_comments(lines: list[str]) -> dict[int, str]:
 
 def comments_above(lines: list[str], at: int, comments: dict[int, str]) -> str:
     # Where a reason goes that does not fit on its line, without each line's `#`.
-    block = comment_block_above(lines, at, comments)
-    return "\n".join(re.sub(r"^#\s?", "", comments[line_at]) for line_at in block)
-
-
-def comment_block_above(lines: list[str], at: int, comments: dict[int, str]) -> range:
-    top = at
-    while (
-        (comment := comments.get(top - 1)) is not None
-        and lines[top - 1].lstrip().startswith("#")
-        and not DIRECTIVE.match(comment)
-    ):
-        top -= 1
-    return range(top, at)
+    above: list[str] = []
+    for line_at in range(at - 1, -1, -1):
+        stands_alone = lines[line_at].lstrip().startswith("#")
+        comment = comments.get(line_at) if stands_alone else None
+        if comment is None or DIRECTIVE.match(comment):
+            break
+        above.append(re.sub(r"^#\s?", "", comment))
+    return "\n".join(reversed(above))
 
 
 def plain_comment(comment: str) -> bool:
     return re.match(r"#\s*[a-z0-9]", comment, re.IGNORECASE) is not None and not DIRECTIVE.match(
         comment
     )
-
-
-def added_code(edit: Edit, nodes: Iterable[ast.expr | ast.excepthandler]) -> list[str]:
-    # The line of each node the edit adds, unless it only gave an old line a comment or took one.
-    before = {without_comment(line) for line in edit.removed}
-    lines = [
-        edit.new[node.lineno - 1]
-        for node in sorted(nodes, key=lambda node: node.lineno)
-        if node.lineno - 1 in edit.added_at
-    ]
-    return [line for line in lines if without_comment(line) not in before]
 
 
 def without_comment(line: str) -> str:

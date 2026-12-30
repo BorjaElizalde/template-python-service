@@ -113,13 +113,17 @@ def pytest_loosenings(addopts: object) -> set[str]:
     found: set[str] = set()
     for at, arg in enumerate(args):
         option, value = pytest_option(arg, args[at + 1] if at + 1 < len(args) else None)
-        if (
-            (option == "-p" and value is not None and value.startswith("no:"))
-            or option in DROPS_TESTS
-            or (option in ("-W", "--pythonwarnings") and not error_filter(value))
-        ):
+        if loosens_pytest(option, value):
             found.add(f"{option} {value}")
     return found
+
+
+def loosens_pytest(option: str, value: str | None) -> bool:
+    if option == "-p":
+        return value is not None and value.startswith("no:")
+    if option in ("-W", "--pythonwarnings"):
+        return not error_filter(value)
+    return option in DROPS_TESTS
 
 
 def pytest_option(arg: str, following: str | None) -> tuple[str, str | None]:
