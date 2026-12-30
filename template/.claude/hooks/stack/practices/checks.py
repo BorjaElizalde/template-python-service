@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import comments
 import config
 import docstrings
+import loaded_values
 import pyproject
 import skipped_checks
 import unchecked_json
@@ -44,3 +45,4 @@ def python_findings(edit: Edit, stack: Stack) -> Iterator[Finding]:
     yield from docstrings.check(edit, new, stack)
     yield from comments.in_python(edit, new, old)
     yield from unchecked_json.check(edit, new, old)
+    yield from loaded_values.check(new, old)

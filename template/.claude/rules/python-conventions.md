@@ -60,6 +60,11 @@ paths:
   creating a parallel definition
 - Never write a `def` inside another function, except a test's fake that records into the test's
   own variables, such as a stand-in passed to `monkeypatch`
+- The condition of an `if` or a `while`, what a `for` loops over and the value of a `return` each
+  fit on the line of their statement and do at most 5 operations, such as calls, comparisons, `and`s
+  and `or`s. Give a more loaded one, or the steps to it, a name that says what it is, on the lines
+  before, and use the name. One that must not run earlier, as in an `elif` or a `while`, goes in a
+  small function with such a name
 - Outside `tests/`, JSON from another system goes straight into a Pydantic model that declares only
   the fields the code reads
 

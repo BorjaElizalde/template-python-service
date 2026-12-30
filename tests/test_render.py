@@ -36,6 +36,10 @@ UNTYPED = "def f(x):\n    return x\n"
 TYPED = "def g(x: int) -> int:\n    return x\n"
 CAST = "from typing import cast\n\n\ndef k(x: int) -> int:\n    return cast(int, x)\n"
 EXPLICIT_ANY = "from typing import Any\n\n\ndef echo(x: Any) -> Any:\n    return x\n"
+NAMED_VALUE = (
+    "def order(day: str) -> dict[str, str]:\n"
+    '    fields = {\n        "day": day,\n    }\n    return fields\n'
+)
 TYPE_ALIAS = "from typing import TypeAlias\n\nNumber: TypeAlias = int\n"
 INSECURE = (
     "import hashlib\n\n\n"
@@ -580,6 +584,8 @@ def check_what_lint_check_reads(subtests: pytest.Subtests, project: Path) -> Non
     # ruff takes any banned-api key, so only a banned call shows that the key is right.
     with subtests.test("lint-check applies the base's ban on typing.cast"):
         assert not make_with(project, "lint-check", written(app / "cast.py", CAST))
+    with subtests.test("lint-check passes a long value that gets a name before its return"):
+        assert make_with(project, "lint-check", written(app / "order.py", NAMED_VALUE))
     # A tool that honoured either list would skip the file, and the check would pass.
     with subtests.test("lint-check checks a committed file that .gitignore and .ignore list"):
         gitignored = written(app / ".gitignore", "untyped.py\n")

@@ -52,12 +52,9 @@ def comments_above(lines: list[str], at: int, comments: dict[int, str]) -> str:
     # Where a reason goes that does not fit on its line, without each line's `#`.
     above: list[str] = []
     for line_at in range(at - 1, -1, -1):
-        comment = comments.get(line_at)
-        if (
-            comment is None
-            or not lines[line_at].lstrip().startswith("#")
-            or DIRECTIVE.match(comment)
-        ):
+        stands_alone = lines[line_at].lstrip().startswith("#")
+        comment = comments.get(line_at) if stands_alone else None
+        if comment is None or DIRECTIVE.match(comment):
             break
         above.append(re.sub(r"^#\s?", "", comment))
     return "\n".join(reversed(above))

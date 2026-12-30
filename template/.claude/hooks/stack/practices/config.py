@@ -53,7 +53,8 @@ def reasoned(loosening: Loosening, edit: Edit, comments: dict[int, str]) -> bool
 def precommit_loosenings(edit: Edit) -> Iterator[Loosening]:
     for at in sorted(edit.added_at):
         line = edit.new[at]
-        if (HOOK_FILTER.match(line) and narrows_old_checks(edit, at)) or HOOK_SKIP.search(line):
+        narrows = HOOK_FILTER.match(line) and narrows_old_checks(edit, at)
+        if narrows or HOOK_SKIP.search(line):
             yield Loosening(f"added `{short(line)}`", (at,))
     for line in removed_lines_to_judge(edit):
         if HOOK_RUN.search(line):
@@ -71,8 +72,9 @@ def makefile_loosenings(edit: Edit) -> Iterator[Loosening]:
     added = [edit.new[at] for at in sorted(edit.added_at)]
     for at in sorted(edit.added_at):
         line = edit.new[at]
+        ignores_a_failure = PASSES_ON_FAILURE.search(line) and RUNS_A_CHECK.search(line)
         # Only a checker takes --exit-zero, whatever name the line calls it by.
-        if "--exit-zero" in line or (PASSES_ON_FAILURE.search(line) and RUNS_A_CHECK.search(line)):
+        if ignores_a_failure or "--exit-zero" in line:
             yield Loosening(f"added `{short(line)}`", (at,))
     gate = next((line for line in added if line.startswith("gate:")), "").split(" ")
     for line in removed_lines_to_judge(edit):

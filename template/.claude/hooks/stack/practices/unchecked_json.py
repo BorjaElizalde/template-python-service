@@ -34,9 +34,10 @@ def unchecked_reads(lines: list[str], file: PythonFile) -> Iterator[str]:
     calls = [node for node in ast.walk(file.tree) if isinstance(node, ast.Call)]
     validations = [call for call in calls if method(call) in VALIDATORS]
     validated = {node for validation in validations for node in ast.walk(validation)}
-    for call in calls:
-        if method(call) == "json" and not call.args and call not in validated:
-            yield without_comment(lines[(call.func.end_lineno or call.lineno) - 1])
+    reads = [call for call in calls if method(call) == "json" and not call.args]
+    for read in reads:
+        if read not in validated:
+            yield without_comment(lines[(read.func.end_lineno or read.lineno) - 1])
 
 
 def method(call: ast.Call) -> str:
