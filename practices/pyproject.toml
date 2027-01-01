@@ -2,7 +2,7 @@
 name = "practices"
 version = "0"
 description = "The Python practice checks that make gate runs in each project of this template."
-requires-python = ">=3.14"
+requires-python = ">=3.15.3"
 
 [project.scripts]
 practices = "practices.main:main"
